@@ -86,6 +86,14 @@ try {
                     require_role($user, ['STUDENT']);
                     cancel_borrowing($user);
                 })(),
+                'penalties' => (function () use ($user): void {
+                    require_role($user, PENALTY_STAFF);
+                    match (input('action', $_GET)) {
+                        'record' => record_violation($user),
+                        'issue' => issue_penalty($user, requested_incident_id()),
+                        default => throw new HttpError('This penalty action could not be found.', 404),
+                    };
+                })(),
                 default => throw new HttpError('This page does not accept form submissions.', 405),
             };
         } catch (FormError $formError) {
