@@ -47,9 +47,40 @@ Use `CB24002`, `CB24003`, and `CB24004` to demonstrate pending, rejected, and de
 | Login, user management, and equipment registration | Student registration and administrator approval, hashed passwords, ID or email login, session expiry and logout, role-based access, profile editing, account management, clearance records, and equipment inventory |
 | Lab venue and slot reservation | Lab and space search, interval availability, booking creation and same-space rescheduling, cancellation, check-in and check-out, reservation monitoring, and scheduled closures |
 | Hardware borrowing and return | Equipment search, borrowing clearance and restriction checks, multi-unit requests, cancellation before pickup, and views of pickup, deadline, overdue, and inspection records |
-| Penalties | Personal penalty history and restrictions, authorized incident and receipt views, and reports on fines, collections, and balances |
+| Penalties | Incident recording and dismissal, penalty issuance and voiding, verified full payments, automatic restrictions, private QR receipts, and report charts |
 
-The first presentation milestone is the focus. Clearance document uploads and staff reviews, inventory and closure management, checkout and inspection, and penalty issuance and payment remain for the later CRUD milestones. Record references are unique and open permission-checked pages. Scannable QR images are a later integration item.
+Clearance document uploads and staff reviews, inventory and closure management, and equipment checkout and inspection remain for later milestones.
+
+## Demo Module 4
+
+1. Open [the Module 4 checkout in XAMPP](http://localhost/WebProject-Module4/) with the demo database imported. Sign in as `FKST001` and open **Penalties**.
+2. Choose **Record incident** and enter `CB24001`. Record a **Late return** with a brief description. The demo student starts with 15 points, so choosing **Issue penalty** for this incident adds 10 points and blocks equipment borrowing. Enter a fine and a due date. Record another incident and use **Dismiss incident** to show its retained reason in the register.
+3. Sign in as `CB24001` and check **My penalties**, the fine, points, and current restriction. Open the penalty reference to see its QR and receipt. For a phone demo, open the portal on the computer through a hostname or LAN address that the phone can also reach. Sign in on the phone before scanning or scan again after signing in.
+4. Sign back in as `FKST001`. In **Penalty history**, use **Record payment**, verify the full fine, and enter a new receipt reference. Open the student page again to see the lower balance and the same points. Use **Void penalty** to demonstrate that the reason and past payment remain on the receipt while the voided fine and points leave the active totals.
+5. As `FKST001`, open the **Penalty reports** tab. As `FKLAB001`, open **Penalty reports** from the sidebar. Incident charts include dismissed records. Financial charts and totals use issued and paid penalties.
+
+### Semester and study dates
+
+Add a `penalties` key inside the array returned by your ignored `app/config.local.php` to supply approved semester date pairs and any known study end dates by university ID. The following dates are fictional examples.
+
+```php
+'penalties' => [
+    'semester_dates' => [
+        ['2026-10-01', '2027-02-28'],
+        ['2027-04-01', '2027-08-31'],
+        ['2027-10-01', '2028-02-29'],
+    ],
+    'study_end_dates' => ['CB24001' => '2029-08-31'],
+],
+```
+
+Restrictions take effect immediately. The first semester counted is the current one, or the next one if the date falls between semesters. Keep at least two current or upcoming approved semesters in the configuration. When no approved semester dates are configured, the demo uses January–June and July–December and labels those restrictions **Demo semester dates**. Active semester restrictions keep their original dates while the student stays in the same tier. Exactly 80 points displays **Pending faculty confirmation** without an automatic block. Above 80 points the restriction runs through the configured study end date, or stays open-ended until a study end date is available or the student drops below that tier. Changes to a study end date take effect the next time a penalty is issued or voided for the student.
+
+### Equipment-return handoff
+
+The Incident Register displays the equipment tag and source reference when an incident is linked to a borrowing item. The Module 3 return writer should save an `OPEN` violation with the borrowing student as `user_id`, the returned unit as `borrowing_item_id`, the inspection or return time, and a description. Use `LATE_RETURN` after the return deadline and `DAMAGE_LOSS` for damage or a missing item. The existing unique key on borrowing item and violation type supports retry-safe writes and allows one late incident and one damage-or-loss incident for the same unit. Use a stable, distinct source reference for each incident type. The demo already contains one linked damage incident. To demonstrate late or missing cases before the live handoff is available, use **Record incident** with the matching category.
+
+The receipt QR is generated locally using the vendored [QR Code Generator 2.0.4](https://www.npmjs.com/package/qrcode-generator/v/2.0.4).
 
 ## Project layout and database
 
