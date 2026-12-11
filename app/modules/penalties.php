@@ -16,6 +16,15 @@ function requested_incident_id(): int
     return $id;
 }
 
+function requested_penalty_id(): int
+{
+    $id = filter_var(input('penalty_id', $_GET), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) {
+        throw new HttpError('This penalty could not be found.', 404);
+    }
+    return $id;
+}
+
 function record_violation(array $actor): void
 {
     $universityId = strtoupper(field('university_id', 'University ID', 20));
@@ -78,6 +87,38 @@ function issue_penalty(array $actor, int $violationId): void
 
     set_flash('Penalty issued. The student can now see the fine and demerit points.');
     redirect('penalties');
+}
+
+function record_payment(array $actor, int $penaltyId): void
+{
+    $receipt = field('payment_receipt', 'Receipt reference', 100);
+
+    $reference = transaction(function () use ($actor, $penaltyId, $receipt): string {
+        locked_user($actor);
+        $penalty = query('SELECT status, qr_reference FROM penalties WHERE penalty_id = ? FOR UPDATE', [$penaltyId])->fetch();
+        if (!$penalty) {
+            throw new HttpError('This penalty could not be found.', 404);
+        }
+        if ($penalty['status'] !== 'ISSUED') {
+            throw new FormError('Only an unpaid, issued penalty can receive a payment.');
+        }
+
+        try {
+            query("UPDATE penalties SET payment_receipt = ?, paid_amount = fine_amount, paid_at = NOW(), status = 'PAID'
+                WHERE penalty_id = ?", [$receipt, $penaltyId]);
+        } catch (PDOException $error) {
+            if (is_duplicate($error)) {
+                throw new FormError('That receipt reference is already in use.', 0, $error);
+            }
+            throw $error;
+        }
+
+        audit((int) $actor['user_id'], 'penalties', $penaltyId, 'RECORD_PAYMENT', 'Recorded full payment.');
+        return $penalty['qr_reference'];
+    });
+
+    set_flash('Payment recorded. The penalty is now paid.');
+    redirect('penalties', ['reference' => $reference]);
 }
 
 function penalty_rows(array $user): array

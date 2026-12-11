@@ -3,9 +3,9 @@ $student = $user['role'] === 'STUDENT';
 $reportOnly = $user['role'] === 'LAB_ADMIN';
 $staff = in_array($user['role'], PENALTY_STAFF, true);
 $action = input('action', $_GET);
-if ($action === 'record' || $action === 'issue') {
+if (in_array($action, ['record', 'issue', 'payment'], true)) {
     require_role($user, PENALTY_STAFF);
-    require __DIR__ . '/penalty-form.php';
+    require __DIR__ . ($action === 'payment' ? '/penalty-payment.php' : '/penalty-form.php');
     return;
 }
 
@@ -88,7 +88,8 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
             <?php if (!$rows) empty_state('There are no penalties on record.'); ?>
             <?php if ($rows): ?><table>
                 <thead><tr><th scope="col">Violation</th><?php if (!$student): ?><th scope="col">Account</th><?php endif ?>
-                    <th scope="col">Fine</th><th scope="col">Points</th><th scope="col">Due date</th><th scope="col">Status</th><th scope="col">Reference</th></tr></thead>
+                    <th scope="col">Fine</th><th scope="col">Points</th><th scope="col">Due date</th><th scope="col">Status</th><th scope="col">Reference</th>
+                    <?php if ($staff): ?><th scope="col">Actions</th><?php endif ?></tr></thead>
                 <tbody><?php foreach ($rows as $row): ?><tr>
                     <td><strong><?= e(label($row['violation_type'])) ?></strong><small><?= e($row['description']) ?></small></td>
                     <?php if (!$student): ?><td><?= e($row['full_name']) ?></td><?php endif ?>
@@ -96,6 +97,11 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
                     <td><?= e(date_label($row['due_date'], 'd M Y')) ?></td><td><?= badge($row['status']) ?></td>
                     <td><a class="text-link" href="<?= e(page_url('penalties', ['reference' => $row['qr_reference']])) ?>"><?= e($row['qr_reference']) ?></a>
                         <?php if ($reference && $row['payment_receipt']): ?><small>Payment <?= e($row['payment_receipt']) ?></small><?php endif ?></td>
+                    <?php if ($staff): ?>
+                        <td><?php if ($row['status'] === 'ISSUED'): ?>
+                            <a class="text-link" href="<?= e(page_url('penalties', ['action' => 'payment', 'penalty_id' => $row['penalty_id']])) ?>">Record payment</a>
+                        <?php endif ?></td>
+                    <?php endif ?>
                 </tr><?php endforeach ?></tbody>
             </table><?php endif ?>
         </div>

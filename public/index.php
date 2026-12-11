@@ -91,6 +91,7 @@ try {
                     match (input('action', $_GET)) {
                         'record' => record_violation($user),
                         'issue' => issue_penalty($user, requested_incident_id()),
+                        'payment' => record_payment($user, requested_penalty_id()),
                         default => throw new HttpError('This penalty action could not be found.', 404),
                     };
                 })(),
