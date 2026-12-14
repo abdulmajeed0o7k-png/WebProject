@@ -37,7 +37,9 @@
     $navigation = [
         'dashboard' => ['dashboard', 'Overview', ['dashboard']],
         'spaces' => ['flask', 'Lab reservations', ['spaces', 'bookings']],
-        'equipment' => ['box', $user['role'] === 'TECHNICAL_STAFF' ? 'Equipment inventory' : 'Equipment borrowing',
+        'venues' => ['pin', 'Labs and spaces', ['venues']],
+        'inventory' => ['box', 'Equipment inventory', ['inventory']],
+        'equipment' => ['box', $user['role'] === 'TECHNICAL_STAFF' ? 'Borrowing desk' : 'Equipment borrowing',
             ['equipment', 'loans']],
         'clearance' => ['shield', 'Borrowing clearance', ['clearance']],
         'penalties' => ['list', $user['role'] === 'LAB_ADMIN' ? 'Penalty reports' : 'Penalties', ['penalties']],

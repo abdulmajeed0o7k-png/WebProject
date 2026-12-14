@@ -52,17 +52,27 @@ $tiles = [
             : 'Monitor violations, issued fines and payment records.'],
     'accounts' => ['users', 'teal', 'User accounts', 'Review registrations and manage user roles and account access.'],
     'clearance' => ['shield', 'gold', 'Borrowing clearance', 'Review clearance records and verification decisions.'],
+    'inventory' => ['box', 'blue', 'Equipment inventory', 'Register units, approve assets and print QR tags.'],
+    'venues' => ['pin', 'blue', 'Labs and spaces', 'Maintain laboratories, rooms, workstations and closures.'],
     'profile' => ['user', 'blue', 'My profile', 'View your account and update contact or programme details.'],
 ];
 $tilePages = match ($role) {
     'STUDENT' => ['spaces', 'equipment', 'penalties'],
     'FACULTY_STAFF' => ['spaces', 'profile'],
-    'TECHNICAL_STAFF' => ['equipment', 'clearance', 'penalties'],
-    'LAB_ADMIN' => ['spaces', 'penalties'],
+    'TECHNICAL_STAFF' => ['inventory', 'clearance', 'penalties'],
+    'LAB_ADMIN' => ['venues', 'spaces', 'penalties'],
     'SYSTEM_ADMIN' => ['accounts', 'penalties'],
 };
 ?>
 <?php require __DIR__ . '/notice.php' ?>
+<?php if ($personalBookings): ?>
+    <?php $closureCancelled = (int) query('SELECT COUNT(*) FROM lab_bookings WHERE user_id = ? AND status = \'CANCELLED\'
+        AND cancellation_reason LIKE ? AND start_at >= NOW()', [$user['user_id'], CLOSURE_CANCEL_NOTE . '%'])->fetchColumn(); ?>
+    <?php if ($closureCancelled): ?>
+        <div class="notice notice-error" role="status"><?= icon('alert', 18) ?><span><?= e($closureCancelled) ?> of your upcoming bookings
+            were cancelled because of a laboratory closure. <a class="text-link" href="<?= e(page_url('bookings')) ?>">View the reason</a></span></div>
+    <?php endif ?>
+<?php endif ?>
 <div class="dashboard-kicker"><span>Dashboard</span><time datetime="<?= e(date('Y-m-d')) ?>"><?= icon('calendar', 16) ?> <?= e($date) ?></time></div>
 <section class="dashboard-hero">
     <div class="hero-copy">
@@ -106,6 +116,67 @@ $tilePages = match ($role) {
                     <?= badge($row['status']) ?>
                 </div>
             <?php endforeach ?>
+        </div>
+    </section>
+<?php endif ?>
+<?php if ($role === 'TECHNICAL_STAFF'): ?>
+    <?php
+    // Module 1 reports: a single-table count and a joined clearance report (FR107).
+    $serviceCounts = array_fill_keys(['SERVICEABLE', 'MAINTENANCE', 'MISSING', 'ARCHIVED'], 0);
+    foreach (query('SELECT service_status, COUNT(*) AS units FROM equipment GROUP BY service_status')->fetchAll() as $row) {
+        $serviceCounts[$row['service_status']] = (int) $row['units'];
+    }
+    $serviceRows = array_combine(array_map('label', array_keys($serviceCounts)), $serviceCounts);
+    $programmeRows = query("SELECT COALESCE(NULLIF(u.programme, ''), 'Programme not recorded') AS programme, COUNT(*) AS students
+        FROM borrowing_clearances c JOIN users u ON u.user_id = c.student_id
+        WHERE c.status = 'APPROVED' AND u.role = 'STUDENT' AND u.account_status = 'ACTIVE'
+        AND c.clearance_id = (SELECT MAX(latest.clearance_id) FROM borrowing_clearances latest WHERE latest.student_id = c.student_id)
+        GROUP BY programme ORDER BY students DESC, programme")->fetchAll(PDO::FETCH_KEY_PAIR);
+    ?>
+    <section class="section-block" aria-labelledby="reports-heading">
+        <div class="section-header"><div><h2 id="reports-heading">Equipment and clearance reports</h2>
+            <p>Physical units by service condition, and students whose latest clearance is approved, by programme.</p></div></div>
+        <div class="report-grid">
+            <?php report_chart('Units by service condition', 'Each physical unit is counted once (equipment table).', $serviceRows, 'Units', 'No equipment units are registered.'); ?>
+            <?php report_chart('Approved borrowers by programme', 'Latest clearance approved and account active (clearances joined with users).', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.'); ?>
+        </div>
+    </section>
+<?php elseif ($role === 'LAB_ADMIN'): ?>
+    <?php
+    // Module 2 reports for a date range: bookings per day (single table) and completed occupancy hours by lab (join) (FR207).
+    $from = input('from', $_GET) ?: date('Y-m-d', strtotime('-30 days'));
+    $to = input('to', $_GET) ?: date('Y-m-d', strtotime('+30 days'));
+    $rangeError = '';
+    $valid = fn (string $day): bool => ($parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $day)) && $parsed->format('Y-m-d') === $day;
+    if (!$valid($from) || !$valid($to) || $from > $to || strtotime($to) - strtotime($from) > 366 * 86400) {
+        $rangeError = 'Choose a valid date range of up to one year.';
+        [$from, $to] = [date('Y-m-d', strtotime('-30 days')), date('Y-m-d', strtotime('+30 days'))];
+    }
+    $rangeEnd = date('Y-m-d', strtotime($to . ' +1 day'));
+    $dayRows = [];
+    foreach (query("SELECT DATE(start_at) AS day, COUNT(*) AS bookings FROM lab_bookings
+        WHERE status <> 'CANCELLED' AND start_at >= ? AND start_at < ? GROUP BY DATE(start_at) ORDER BY day", [$from, $rangeEnd])->fetchAll() as $row) {
+        $dayRows[date_label($row['day'], 'D d M Y')] = (int) $row['bookings'];
+    }
+    $occupancyRows = query("SELECT l.lab_name, ROUND(SUM(TIMESTAMPDIFF(SECOND, GREATEST(b.check_in_at, ?), LEAST(b.check_out_at, ?))) / 3600, 2) AS hours
+        FROM lab_bookings b JOIN lab_spaces s USING (space_id) JOIN labs l USING (lab_id)
+        WHERE b.status = 'COMPLETED' AND b.check_out_at IS NOT NULL AND b.check_in_at < ? AND b.check_out_at > ?
+        GROUP BY l.lab_id, l.lab_name ORDER BY hours DESC", [$from, $rangeEnd, $rangeEnd, $from])->fetchAll(PDO::FETCH_KEY_PAIR);
+    ?>
+    <section class="section-block" aria-labelledby="reports-heading">
+        <div class="section-header"><div><h2 id="reports-heading">Booking and occupancy reports</h2>
+            <p>Bookings by planned day exclude cancellations. Occupancy counts only completed check-in to check-out time inside the range.</p></div></div>
+        <form method="get" action="index.php" class="panel filters report-filter">
+            <input type="hidden" name="page" value="dashboard">
+            <div><label for="from">From</label><input type="date" id="from" name="from" value="<?= e($from) ?>"></div>
+            <div><label for="to">To</label><input type="date" id="to" name="to" value="<?= e($to) ?>"></div>
+            <button type="submit" class="button">Update reports</button>
+        </form>
+        <?php if ($rangeError): ?><p class="notice notice-error" role="alert"><?= e($rangeError) ?></p><?php endif ?>
+        <div class="report-grid">
+            <?php report_chart('Bookings by day', date_label($from, 'd M Y') . ' to ' . date_label($to, 'd M Y') . ' (bookings table).', $dayRows, 'Bookings', 'No bookings are planned in this date range.'); ?>
+            <?php report_chart('Completed occupancy hours by laboratory', 'Bookings joined with spaces and laboratories.', $occupancyRows, 'Hours', 'No completed sessions fall in this date range.',
+                fn ($hours): string => number_format((float) $hours, 2) . ' h'); ?>
         </div>
     </section>
 <?php endif ?>

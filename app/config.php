@@ -7,6 +7,8 @@ $config = [
     'database' => getenv('MYFKLAB_DB_NAME') ?: 'myfklab',
     'user' => getenv('MYFKLAB_DB_USER') ?: 'root',
     'password' => getenv('MYFKLAB_DB_PASSWORD') ?: '',
+    // Private uploads. On a host, point this outside the public web root.
+    'storage' => getenv('MYFKLAB_STORAGE_PATH') ?: dirname(__DIR__) . '/storage',
 ];
 
 $local = __DIR__ . '/config.local.php';

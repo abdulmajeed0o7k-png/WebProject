@@ -94,7 +94,8 @@ if (!$admin && $chosenId && !$booking) {
     <?php if ($admin): ?>
         <?php $closures = query("SELECT c.*, s.space_name, l.lab_name FROM lab_closures c JOIN lab_spaces s USING (space_id)
             JOIN labs l USING (lab_id) WHERE c.status = 'ACTIVE' AND c.end_at >= NOW() ORDER BY c.start_at")->fetchAll(); ?>
-        <section class="section-block"><div class="section-header"><h2>Scheduled closures</h2></div>
+        <section class="section-block"><div class="section-header"><h2>Scheduled closures</h2>
+            <a class="text-link" href="<?= e(page_url('venues', ['view' => 'closures'])) ?>">Manage closures</a></div>
             <div class="panel table-wrap">
                 <?php if (!$closures) empty_state('There are no upcoming closures.'); ?>
                 <?php if ($closures): ?><table>

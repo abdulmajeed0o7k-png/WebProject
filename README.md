@@ -44,12 +44,16 @@ Use `CB24002`, `CB24003`, and `CB24004` to demonstrate pending, rejected, and de
 
 | Module | Working pages and behavior |
 | --- | --- |
-| Login, user management, and equipment registration | Student registration and administrator approval, hashed passwords, ID or email login, session expiry and logout, role-based access, profile editing, account management, clearance records, and equipment inventory |
-| Lab venue and slot reservation | Lab and space search, interval availability, booking creation and same-space rescheduling, cancellation, check-in and check-out, reservation monitoring, and scheduled closures |
+| Login, user management, and equipment registration | Student registration and administrator approval, hashed passwords, ID or email login, session expiry and logout, role-based access, profile editing, account management, clearance document upload with staff approve, reject, and revoke decisions, equipment model and unit registration with approval, archive and delete rules, QR equipment tags, and service-status and clearance reports |
+| Lab venue and slot reservation | Lab, room, and workstation management, closure scheduling that previews and cancels affected bookings after confirmation, lab and space search, interval availability, booking creation and same-space rescheduling, cancellation, booking QR references, check-in and check-out, reservation monitoring, and booking and occupancy reports |
 | Hardware borrowing and return | Equipment search, borrowing clearance and restriction checks, multi-unit requests, cancellation before pickup, and views of pickup, deadline, overdue, and inspection records |
 | Penalties | Personal penalty history and restrictions, authorized incident and receipt views, and reports on fines, collections, and balances |
 
-The first presentation milestone is the focus. Clearance document uploads and staff reviews, inventory and closure management, checkout and inspection, and penalty issuance and payment remain for the later CRUD milestones. Record references are unique and open permission-checked pages. Scannable QR images are a later integration item.
+Equipment units and bookings show scannable QR codes once approved or confirmed. The code opens a permission-checked page in the portal. The **Scan with camera** button works in browsers that support the BarcodeDetector API. In other browsers, type the reference instead.
+
+Clearance documents (PDF, JPG, or PNG, up to 5 MB each) are checked against their real content and stored under random names in `storage/`, outside `public/`. Only the owner and Lab Technical Staff can open them, through the portal. Set `MYFKLAB_STORAGE_PATH` to move this folder outside the web root on a shared host. The demo clearance rows point to placeholder file names, so their documents show as not available.
+
+Closure cancellations are recorded on the booking with the reason, shown in **My bookings**, and announced on the student's or staff member's dashboard. The portal does not send email.
 
 ## Project layout and database
 
@@ -58,7 +62,8 @@ app/                  Connection, authentication, accounts, and shared HTTP help
   modules/            Reservation, borrowing, and penalty queries and workflows
   views/              PHP page templates, layout, and reusable view elements
 database/             Schema and separately importable demo data
-public/               Web entry point, stylesheet, browser script, and image
+public/               Web entry point, stylesheet, browser scripts, QR library, and image
+storage/              Private clearance uploads (not served by Apache, ignored by Git)
 scripts/              Command-line System Administrator bootstrap
 ```
 

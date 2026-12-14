@@ -14,7 +14,31 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
     page_url('spaces'), $admin ? 'Labs and spaces' : 'Find a space');
 ?>
 <?php require __DIR__ . '/notice.php' ?>
-<?php if ($ref): ?><p><a class="text-link" href="<?= e(page_url('bookings')) ?>">View all bookings</a></p><?php endif ?>
+<?php if ($ref): ?>
+    <p><a class="text-link" href="<?= e(page_url('bookings')) ?>">View all bookings</a></p>
+    <?php $booked = current($rows); ?>
+    <section class="panel panel-padding detail-grid booking-reference">
+        <div><h2><?= e($booked['space_name']) ?> <?= badge($booked['status']) ?></h2>
+            <dl class="record-meta">
+                <div><dt>Booked by</dt><dd><?= e($booked['full_name']) ?></dd></div>
+                <div><dt>Laboratory</dt><dd><?= e($booked['lab_name']) ?></dd></div>
+                <div><dt>Expected duration</dt><dd><?= e(date_label($booked['start_at'])) ?> to <?= e(date_label($booked['end_at'], 'g:i A')) ?>
+                    (<?= e(number_format((strtotime($booked['end_at']) - strtotime($booked['start_at'])) / 3600, 1)) ?> hours)</dd></div>
+            </dl>
+            <p class="form-hint">Scan this code at the lab door, or type the reference on the bookings page, to open this booking and check in.</p></div>
+        <?php if ($booked['status'] !== 'CANCELLED') qr_code(page_url('bookings', ['reference' => $booked['qr_reference']]), $booked['qr_reference'], 'Booking QR reference'); ?>
+    </section>
+<?php else: ?>
+    <form method="get" action="index.php" class="panel filters compact-filter">
+        <input type="hidden" name="page" value="bookings">
+        <div><label for="reference">Booking reference</label><input id="reference" name="reference" maxlength="64" required placeholder="e.g. BK-DEMO-1001"></div>
+        <button type="submit" class="button">Open booking</button>
+        <button type="button" class="button button-secondary" data-scan>Scan with camera</button>
+        <p class="scan-status" role="status"></p>
+        <video class="scan-video" hidden muted playsinline></video>
+    </form>
+    <script defer src="assets/scan.js"></script>
+<?php endif ?>
 <div class="panel table-wrap">
     <?php if (!$rows) empty_state('No laboratory bookings have been recorded.'); ?>
     <?php if ($rows): ?><table>

@@ -10,6 +10,9 @@ require $app . '/accounts.php';
 require $app . '/modules/resources.php';
 require $app . '/modules/reservations.php';
 require $app . '/modules/borrowing.php';
+require $app . '/modules/clearance.php';
+require $app . '/modules/inventory.php';
+require $app . '/modules/venues.php';
 require $app . '/modules/penalties.php';
 require $app . '/views/helpers.php';
 
@@ -30,6 +33,9 @@ $routes = [
     'clearance' => ['Borrowing clearance', 'clearance', ['STUDENT', 'TECHNICAL_STAFF']],
     'spaces' => ['Lab reservations', 'spaces', [...BOOKERS, 'LAB_ADMIN']],
     'bookings' => ['Bookings', 'bookings', [...BOOKERS, 'LAB_ADMIN']],
+    'venues' => ['Labs and spaces', 'venues', ['LAB_ADMIN']],
+    'inventory' => ['Equipment inventory', 'inventory', ['TECHNICAL_STAFF', 'LAB_ADMIN', 'SYSTEM_ADMIN']],
+    'asset' => ['Equipment details', 'asset', $allRoles],
     'equipment' => ['Equipment borrowing', 'equipment', ['STUDENT', 'TECHNICAL_STAFF']],
     'loans' => ['Borrowing records', 'loans', ['STUDENT', 'TECHNICAL_STAFF']],
     'penalties' => ['Penalties', 'penalties', ['STUDENT', 'TECHNICAL_STAFF', 'SYSTEM_ADMIN', 'LAB_ADMIN']],
@@ -78,6 +84,10 @@ try {
                     require_role($user, BOOKERS);
                     update_booking_session($user);
                 })(),
+                'clearance' => $user['role'] === 'STUDENT' ? submit_clearance($user)
+                    : review_clearance($user, (int) input('id', $_GET)),
+                'inventory' => manage_inventory($user),
+                'venues' => manage_venues($user),
                 'equipment' => (function () use ($user): void {
                     require_role($user, ['STUDENT']);
                     create_borrowing($user);

@@ -124,3 +124,43 @@ function stat_card(string $label, string|int $value, string $description, string
     </article>
     <?php
 }
+
+// A scannable QR code for a permission-checked page. public/assets/qr.js draws it with the bundled generator.
+function qr_code(string $url, string $reference, string $caption): void
+{
+    ?>
+    <figure class="qr-card">
+        <canvas class="qr-canvas" data-qr="<?= e($url) ?>" hidden role="img" aria-label="<?= e('QR code for ' . $reference) ?>"></canvas>
+        <figcaption><strong class="qr-reference"><?= e($reference) ?></strong><span><?= e($caption) ?></span></figcaption>
+    </figure>
+    <script type="module" src="assets/qr.js"></script>
+    <?php
+}
+
+// A bar chart drawn with meter elements (allowed by the page's content security policy) plus its data table.
+function report_chart(string $title, string $description, array $rows, string $valueLabel, string $empty, ?callable $format = null): void
+{
+    $format ??= fn ($value): string => (string) $value;
+    $max = $rows ? max(array_map('floatval', $rows)) : 0;
+    ?>
+    <section class="panel panel-padding report-chart">
+        <h3><?= e($title) ?></h3>
+        <p><?= e($description) ?></p>
+        <?php if (!$rows || $max <= 0): ?>
+            <?php empty_state($empty); ?>
+        <?php else: ?>
+            <ul>
+                <?php foreach ($rows as $name => $value): ?>
+                    <li><span><?= e($name) ?></span><strong><?= e($format($value)) ?></strong>
+                        <meter min="0" max="<?= e($max) ?>" value="<?= e($value) ?>" aria-label="<?= e($name . ': ' . $format($value)) ?>"></meter></li>
+                <?php endforeach ?>
+            </ul>
+            <details><summary>Data table</summary>
+                <table><thead><tr><th scope="col"><?= e($title) ?></th><th scope="col"><?= e($valueLabel) ?></th></tr></thead>
+                    <tbody><?php foreach ($rows as $name => $value): ?><tr><td><?= e($name) ?></td><td><?= e($format($value)) ?></td></tr><?php endforeach ?></tbody>
+                </table>
+            </details>
+        <?php endif ?>
+    </section>
+    <?php
+}
