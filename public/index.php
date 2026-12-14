@@ -93,8 +93,18 @@ try {
                     create_borrowing($user);
                 })(),
                 'loans' => (function () use ($user): void {
-                    require_role($user, ['STUDENT']);
-                    cancel_borrowing($user);
+                    if ($user['role'] === 'STUDENT') {
+                        if (input('action') === 'delete_cancelled') {
+                            delete_cancelled_borrowing($user);
+                        }
+                        cancel_borrowing($user);
+                    }
+                    require_role($user, ['TECHNICAL_STAFF']);
+                    manage_borrowing_record($user);
+                })(),
+                'penalties' => (function () use ($user): void {
+                    require_role($user, PENALTY_STAFF);
+                    manage_penalties($user);
                 })(),
                 default => throw new HttpError('This page does not accept form submissions.', 405),
             };

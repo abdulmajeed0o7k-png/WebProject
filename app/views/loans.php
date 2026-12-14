@@ -48,10 +48,57 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
                 </tr>
             <?php endforeach ?></tbody>
         </table></div>
+        <?php if ($staff && $request['status'] === 'CONFIRMED'): ?>
+            <div class="loan-footer staff-actions">
+                <details>
+                    <summary>Correct request before pickup</summary>
+                    <form method="post" action="<?= e(page_url('loans')) ?>" class="stack-form inline-form">
+                        <?php csrf_field() ?><input type="hidden" name="action" value="update_request">
+                        <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
+                        <div class="form-row"><div><label for="start-<?= e($id) ?>">Requested pickup</label>
+                            <input type="datetime-local" id="start-<?= e($id) ?>" name="start" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_start_at']))) ?>"></div>
+                            <div><label for="end-<?= e($id) ?>">Requested return</label>
+                            <input type="datetime-local" id="end-<?= e($id) ?>" name="end" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_end_at']))) ?>"></div></div>
+                        <label for="purpose-<?= e($id) ?>">Purpose</label><textarea id="purpose-<?= e($id) ?>" name="purpose" rows="2" maxlength="500" required><?= e($request['purpose']) ?></textarea>
+                        <div><button type="submit" class="button button-secondary">Save correction</button></div>
+                    </form>
+                </details>
+                <form method="post" action="<?= e(page_url('loans')) ?>" class="stack-form inline-form">
+                    <?php csrf_field() ?><input type="hidden" name="action" value="checkout">
+                    <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
+                    <label for="deadline-<?= e($id) ?>">Expected return date and time</label>
+                    <input type="datetime-local" id="deadline-<?= e($id) ?>" name="expected_return" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_end_at']))) ?>">
+                    <div><button type="submit" class="button">Record equipment checkout</button></div>
+                </form>
+            </div>
+        <?php elseif ($staff && $request['status'] === 'ACTIVE'): ?>
+            <div class="loan-footer staff-actions">
+                <h3>Return and inspect equipment</h3>
+                <?php foreach ($items as $item): if ($item['return_condition']): continue; endif ?>
+                    <form method="post" action="<?= e(page_url('loans')) ?>" class="stack-form inline-form">
+                        <?php csrf_field() ?><input type="hidden" name="action" value="inspect_return">
+                        <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
+                        <input type="hidden" name="borrowing_item_id" value="<?= e($item['borrowing_item_id']) ?>">
+                        <strong><?= e($item['model_name']) ?> - <?= e($item['asset_tag']) ?></strong>
+                        <div class="form-row"><div><label for="condition-<?= e($item['borrowing_item_id']) ?>">Return condition</label>
+                            <select id="condition-<?= e($item['borrowing_item_id']) ?>" name="return_condition"><option value="GOOD">Good</option>
+                                <option value="MINOR_DAMAGE">Minor damage</option><option value="SEVERE_DAMAGE">Severe damage</option><option value="MISSING">Missing</option></select></div>
+                            <div><label for="note-<?= e($item['borrowing_item_id']) ?>">Inspection note</label>
+                            <input id="note-<?= e($item['borrowing_item_id']) ?>" name="inspection_note" maxlength="1000" placeholder="Required for damaged or missing equipment"></div></div>
+                        <div><button type="submit" class="button">Save inspection</button></div>
+                    </form>
+                <?php endforeach ?>
+            </div>
+        <?php endif ?>
         <?php if (!$staff && $request['status'] === 'CONFIRMED'): ?>
             <form class="loan-footer" method="post" action="<?= e(page_url('loans')) ?>">
                 <?php csrf_field() ?><input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
                 <button type="submit" class="button button-secondary">Cancel request</button>
+            </form>
+        <?php elseif (!$staff && $request['status'] === 'CANCELLED'): ?>
+            <form class="loan-footer" method="post" action="<?= e(page_url('loans')) ?>" onsubmit="return confirm('Permanently delete this cancelled request and its item records?');">
+                <?php csrf_field() ?><input type="hidden" name="action" value="delete_cancelled"><input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
+                <button type="submit" class="button button-danger">Delete permanently</button>
             </form>
         <?php endif ?>
     </section>

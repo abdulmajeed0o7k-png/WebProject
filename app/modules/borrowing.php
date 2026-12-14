@@ -123,3 +123,191 @@ function cancel_borrowing(array $user): void
     set_flash('Borrowing request cancelled.');
     redirect('loans');
 }
+
+// A cancelled, uncollected request can be permanently removed for the CRUD
+// delete demonstration. Active and closed loans remain immutable history.
+function delete_cancelled_borrowing(array $user): void
+{
+    $borrowingId = (int) input('borrowing_id');
+    transaction(function () use ($user, $borrowingId): void {
+        locked_user($user);
+        $borrowing = query("SELECT borrowing_id, qr_reference FROM borrowings
+            WHERE borrowing_id = ? AND student_id = ? AND status = 'CANCELLED' FOR UPDATE",
+            [$borrowingId, $user['user_id']])->fetch();
+        if (!$borrowing) {
+            throw new FormError('Only your cancelled, uncollected requests can be permanently deleted.');
+        }
+        query('DELETE FROM borrowing_items WHERE borrowing_id = ?', [$borrowingId]);
+        query('DELETE FROM borrowings WHERE borrowing_id = ? AND student_id = ?', [$borrowingId, $user['user_id']]);
+        audit((int) $user['user_id'], 'borrowings', $borrowingId, 'DELETE_BORROWING',
+            'Permanently deleted cancelled borrowing request ' . $borrowing['qr_reference'] . '.');
+    });
+    set_flash('Cancelled borrowing request permanently deleted.');
+    redirect('loans');
+}
+
+// Module 3 desk workflow (FR303-FR306). Only technical staff can alter a
+// request once it has been submitted, collect equipment, or record an
+// inspection. Students continue to have a read-only history plus cancellation
+// of an uncollected request.
+function manage_borrowing_record(array $staff): void
+{
+    require_role($staff, ['TECHNICAL_STAFF']);
+    $action = choice('action', ['update_request', 'checkout', 'inspect_return']);
+    $reference = field('reference', 'Borrowing reference', 64);
+
+    [$message, $target] = transaction(function () use ($staff, $action, $reference): array {
+        locked_user($staff);
+        $borrowing = query('SELECT * FROM borrowings WHERE qr_reference = ? FOR UPDATE', [$reference])->fetch();
+        if (!$borrowing) {
+            throw new HttpError('This borrowing request could not be found.', 404);
+        }
+        return match ($action) {
+            'update_request' => correct_borrowing_request($staff, $borrowing),
+            'checkout' => checkout_borrowing($staff, $borrowing),
+            default => inspect_borrowing_item($staff, $borrowing),
+        };
+    });
+
+    set_flash($message);
+    redirect('loans', $target + ['reference' => $reference]);
+}
+
+function staff_borrowing_interval(): array
+{
+    $start = input('start');
+    $end = input('end');
+    $dates = [];
+    foreach ([$start, $end] as $value) {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value);
+        if (!$date || $date->format('Y-m-d\TH:i') !== $value) {
+            throw new FormError('Enter valid requested pickup and return dates and times.');
+        }
+        $dates[] = $date->format('Y-m-d H:i:s');
+    }
+    if ($dates[0] >= $dates[1]) {
+        throw new FormError('The requested return time must be after the requested pickup time.');
+    }
+    return $dates;
+}
+
+function correct_borrowing_request(array $staff, array $borrowing): array
+{
+    if ($borrowing['status'] !== 'CONFIRMED') {
+        throw new FormError('Only an uncollected borrowing request can be corrected.');
+    }
+    $slot = staff_borrowing_interval();
+    $purpose = field('purpose', 'Purpose', 500);
+    $items = query('SELECT equipment_id FROM borrowing_items WHERE borrowing_id = ? ORDER BY equipment_id FOR UPDATE',
+        [$borrowing['borrowing_id']])->fetchAll(PDO::FETCH_COLUMN);
+    if (!$items) {
+        throw new FormError('This request has no equipment items.');
+    }
+    foreach ($items as $equipmentId) {
+        query('SELECT equipment_id FROM equipment WHERE equipment_id = ? FOR UPDATE', [$equipmentId]);
+        if (!equipment_available_except((int) $equipmentId, $slot, (int) $borrowing['borrowing_id'])) {
+            throw new FormError('One or more units are no longer available for the corrected period.');
+        }
+    }
+    query('UPDATE borrowings SET requested_start_at = ?, requested_end_at = ?, purpose = ? WHERE borrowing_id = ?',
+        [...$slot, $purpose, $borrowing['borrowing_id']]);
+    audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CORRECT_REQUEST',
+        'Corrected requested period before pickup.');
+    return ['Borrowing request details corrected.', []];
+}
+
+function equipment_available_except(int $equipmentId, array $slot, int $borrowingId): bool
+{
+    return !query("SELECT 1 FROM borrowing_items i JOIN borrowings b USING (borrowing_id)
+        WHERE i.equipment_id = ? AND b.borrowing_id <> ? AND i.return_condition IS NULL AND (
+            (b.status = 'ACTIVE' AND i.pickup_at IS NOT NULL)
+            OR (b.status = 'CONFIRMED' AND b.requested_start_at < ? AND b.requested_end_at > ?)
+        ) LIMIT 1", [$equipmentId, $borrowingId, $slot[1], $slot[0]])->fetchColumn();
+}
+
+function checkout_borrowing(array $staff, array $borrowing): array
+{
+    if ($borrowing['status'] !== 'CONFIRMED') {
+        throw new FormError('Only a confirmed, uncollected request can be checked out.');
+    }
+    $deadlineInput = input('expected_return');
+    $deadline = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $deadlineInput);
+    if (!$deadline || $deadline->format('Y-m-d\TH:i') !== $deadlineInput || $deadline <= new DateTimeImmutable()) {
+        throw new FormError('Enter an expected return time after the current time.');
+    }
+    $items = query('SELECT i.borrowing_item_id, i.equipment_id, e.asset_tag FROM borrowing_items i
+        JOIN equipment e USING (equipment_id) WHERE i.borrowing_id = ? ORDER BY i.borrowing_item_id FOR UPDATE',
+        [$borrowing['borrowing_id']])->fetchAll();
+    if (!$items) {
+        throw new FormError('This request has no equipment items.');
+    }
+    foreach ($items as $item) {
+        $unit = query("SELECT approval_status, service_status FROM equipment WHERE equipment_id = ? FOR UPDATE",
+            [$item['equipment_id']])->fetch();
+        if (!$unit || $unit['approval_status'] !== 'APPROVED' || $unit['service_status'] !== 'SERVICEABLE') {
+            throw new FormError($item['asset_tag'] . ' is not serviceable for checkout.');
+        }
+    }
+    $expectedReturn = $deadline->format('Y-m-d H:i:s');
+    query('UPDATE borrowing_items SET pickup_at = NOW(), expected_return_at = ? WHERE borrowing_id = ? AND pickup_at IS NULL',
+        [$expectedReturn, $borrowing['borrowing_id']]);
+    query("UPDATE borrowings SET status = 'ACTIVE' WHERE borrowing_id = ? AND status = 'CONFIRMED'",
+        [$borrowing['borrowing_id']]);
+    audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CHECKOUT',
+        'Checked out ' . count($items) . ' unit(s); expected return ' . $expectedReturn . '.');
+    return ['Equipment checkout recorded.', []];
+}
+
+function inspect_borrowing_item(array $staff, array $borrowing): array
+{
+    if ($borrowing['status'] !== 'ACTIVE') {
+        throw new FormError('Only active borrowing records can be inspected for return.');
+    }
+    $itemId = (int) input('borrowing_item_id');
+    $condition = choice('return_condition', ['GOOD', 'MINOR_DAMAGE', 'SEVERE_DAMAGE', 'MISSING']);
+    $note = field('inspection_note', 'Inspection note', 1000, $condition !== 'GOOD');
+    $item = query('SELECT i.*, e.asset_tag, e.service_status FROM borrowing_items i JOIN equipment e USING (equipment_id)
+        WHERE i.borrowing_item_id = ? AND i.borrowing_id = ? FOR UPDATE', [$itemId, $borrowing['borrowing_id']])->fetch();
+    if (!$item || !$item['pickup_at'] || $item['return_condition'] !== null) {
+        throw new FormError('This item is not awaiting a return inspection.');
+    }
+
+    if ($condition === 'MISSING') {
+        query("UPDATE borrowing_items SET return_condition = 'MISSING', inspection_note = ? WHERE borrowing_item_id = ?",
+            [$note, $itemId]);
+        query("UPDATE equipment SET service_status = 'MISSING' WHERE equipment_id = ?", [$item['equipment_id']]);
+    } else {
+        query('UPDATE borrowing_items SET returned_at = NOW(), return_condition = ?, inspection_note = ? WHERE borrowing_item_id = ?',
+            [$condition, $note, $itemId]);
+        if ($condition !== 'GOOD') {
+            query("UPDATE equipment SET service_status = 'MAINTENANCE' WHERE equipment_id = ?", [$item['equipment_id']]);
+        }
+    }
+
+    if ($condition !== 'GOOD') {
+        create_equipment_violation((int) $borrowing['student_id'], $itemId, 'DAMAGE_LOSS', $condition, $item['asset_tag']);
+    }
+    if ($condition !== 'MISSING' && $item['expected_return_at'] < date('Y-m-d H:i:s')) {
+        create_equipment_violation((int) $borrowing['student_id'], $itemId, 'LATE_RETURN', 'LATE_RETURN', $item['asset_tag']);
+    }
+
+    $remaining = (int) query('SELECT COUNT(*) FROM borrowing_items WHERE borrowing_id = ? AND return_condition IS NULL',
+        [$borrowing['borrowing_id']])->fetchColumn();
+    if ($remaining === 0) {
+        query("UPDATE borrowings SET status = 'CLOSED' WHERE borrowing_id = ? AND status = 'ACTIVE'", [$borrowing['borrowing_id']]);
+    }
+    audit((int) $staff['user_id'], 'borrowing_items', $itemId, 'RETURN_INSPECTION',
+        $condition === 'MISSING' ? 'Recorded missing item ' . $item['asset_tag'] . '.' : 'Returned ' . $item['asset_tag'] . ' as ' . $condition . '.');
+    return [$remaining ? 'Return inspection recorded. Other items remain active.' : 'Return inspection recorded and borrowing closed.', []];
+}
+
+function create_equipment_violation(int $studentId, int $itemId, string $type, string $condition, string $assetTag): void
+{
+    $description = match ($type) {
+        'LATE_RETURN' => "$assetTag was returned after its recorded deadline.",
+        default => "$assetTag was recorded as " . label($condition) . ' during return inspection.',
+    };
+    query('INSERT INTO violations (user_id, borrowing_item_id, violation_type, occurred_at, description, source_reference)
+        VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE violation_id = violation_id',
+        [$studentId, $itemId, $type, date('Y-m-d H:i:s'), $description, 'BI-' . $itemId . '-' . $type]);
+}

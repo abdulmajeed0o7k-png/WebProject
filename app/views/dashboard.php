@@ -73,6 +73,58 @@ $tilePages = match ($role) {
             were cancelled because of a laboratory closure. <a class="text-link" href="<?= e(page_url('bookings')) ?>">View the reason</a></span></div>
     <?php endif ?>
 <?php endif ?>
+<?php if ($role === 'STUDENT'): ?>
+    <?php
+    // Module 3 student dashboard (FR307): custody, overdue warning, actual
+    // borrowing time and a category summary based on returned inspection rows.
+    $overdueItems = array_filter($activeItems, fn(array $row): bool => $row['expected_return_at'] < date('Y-m-d H:i:s'));
+    $totalHours = (float) query("SELECT COALESCE(SUM(TIMESTAMPDIFF(SECOND, i.pickup_at, i.returned_at)) / 3600, 0)
+        FROM borrowing_items i JOIN borrowings b USING (borrowing_id)
+        WHERE b.student_id = ? AND i.pickup_at IS NOT NULL AND i.returned_at IS NOT NULL", [$user['user_id']])->fetchColumn();
+    $categoryBorrowing = query("SELECT m.category, COUNT(*) AS items FROM borrowing_items i
+        JOIN borrowings b USING (borrowing_id) JOIN equipment e USING (equipment_id) JOIN equipment_models m USING (model_id)
+        WHERE b.student_id = ? GROUP BY m.category ORDER BY items DESC, m.category", [$user['user_id']])->fetchAll(PDO::FETCH_KEY_PAIR);
+    ?>
+    <section class="section-block" aria-labelledby="borrowing-summary-heading">
+        <div class="section-header"><div><h2 id="borrowing-summary-heading">Borrowing summary</h2>
+            <p>Current custody, recorded borrowing time and history by equipment category.</p></div><a class="text-link" href="<?= e(page_url('loans')) ?>">View borrowing records</a></div>
+        <div class="stat-grid">
+            <?php stat_card('Total borrowing hours', number_format($totalHours, 2), 'Completed returned-item time', 'clock', 'teal'); ?>
+            <?php stat_card('Overdue items', count($overdueItems), 'Active items beyond their deadline', 'alert', 'gold'); ?>
+        </div>
+        <?php if ($overdueItems): ?><p class="notice notice-error" role="status">You have <?= e(count($overdueItems)) ?> overdue borrowed item(s). Please return them to the borrowing desk.</p><?php endif ?>
+        <div class="report-grid">
+            <?php report_chart('Borrowing history by equipment category', 'Each borrowing item is counted once (borrowing_items joined with equipment models).', $categoryBorrowing, 'Items', 'No borrowing records are available yet.'); ?>
+        </div>
+    </section>
+<?php endif ?>
+<?php if (in_array($role, ['TECHNICAL_STAFF', 'LAB_ADMIN'], true)): ?>
+    <?php
+    // Module 4 reports (FR407). VOID records remain visible in history but do
+    // not contribute to issued fines, collections, balances or restrictions.
+    $penaltyReport = query("SELECT
+        COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount ELSE 0 END), 0) AS fines,
+        COALESCE(SUM(CASE WHEN status = 'PAID' THEN paid_amount ELSE 0 END), 0) AS collections,
+        COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount - paid_amount ELSE 0 END), 0) AS balance
+        FROM penalties")->fetch();
+    $violationTrend = query('SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC')
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+    $penaltyStatus = query('SELECT status, COUNT(*) AS total FROM penalties GROUP BY status ORDER BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
+    ?>
+    <section class="section-block" aria-labelledby="penalty-reports-heading">
+        <div class="section-header"><div><h2 id="penalty-reports-heading">Penalty reports</h2>
+            <p>Issued fines, verified collections, outstanding balances and recorded violation trends.</p></div><a class="text-link" href="<?= e(page_url('penalties')) ?>">View penalty records</a></div>
+        <div class="stat-grid">
+            <?php stat_card('Issued fines', money($penaltyReport['fines']), 'Non-void penalty records', 'shield', 'gold'); ?>
+            <?php stat_card('Verified collections', money($penaltyReport['collections']), 'Fully paid penalty records', 'check', 'teal'); ?>
+            <?php stat_card('Outstanding balance', money($penaltyReport['balance']), 'Issued fines not yet paid', 'list', 'blue'); ?>
+        </div>
+        <div class="report-grid">
+            <?php report_chart('Violation trends', 'All incident records grouped by violation type.', array_combine(array_map('label', array_keys($violationTrend)), $violationTrend), 'Incidents', 'No incidents are recorded.'); ?>
+            <?php report_chart('Penalty records by status', 'Penalty records grouped by their current financial status.', array_combine(array_map('label', array_keys($penaltyStatus)), $penaltyStatus), 'Penalties', 'No penalties are recorded.'); ?>
+        </div>
+    </section>
+<?php endif ?>
 <div class="dashboard-kicker"><span>Dashboard</span><time datetime="<?= e(date('Y-m-d')) ?>"><?= icon('calendar', 16) ?> <?= e($date) ?></time></div>
 <section class="dashboard-hero">
     <div class="hero-copy">
