@@ -52,6 +52,7 @@ svg { flex: none; vertical-align: middle; }
 .guest-main { width: min(1180px, calc(100% - 4rem)); margin: auto; padding: 2.5rem 0; }
 .auth-shell { background: var(--white); display: grid; grid-template-columns: 1.16fr 1fr; border: 1px solid var(--line); border-radius: 21px; overflow: hidden; box-shadow: 0 19px 54px #15384212; }
 .auth-image { position: relative; min-height: 590px; display: flex; justify-content: space-between; flex-direction: column; isolation: isolate; container-type: inline-size; color: #fff; padding: clamp(1.5rem, 4vw, 3.25rem); background: #133c39 url("campus.jpg") 59% center / cover no-repeat; }
+.auth-shell:has(#identifier) .auth-image { background-image: url("fk-aerialview.jpg"); }
 .auth-image::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(180deg, #102d35a8 0%, #152e390a 36%, #0f2c33b3 70%, #09292ef7 100%); }
 .image-tag { display: inline-flex; align-items: center; gap: .5rem; width: fit-content; color: #fff; background: #173c40d6; border: 1px solid #ffffff59; padding: .42rem .7rem; border-radius: 5px; font-size: .75rem; font-weight: 720; letter-spacing: .14em; }
 .auth-image-copy { max-width: 540px; }
