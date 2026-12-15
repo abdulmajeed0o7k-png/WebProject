@@ -2,14 +2,11 @@
 $student = $user['role'] === 'STUDENT';
 $reportOnly = $user['role'] === 'LAB_ADMIN';
 $penaltyStaff = in_array($user['role'], PENALTY_STAFF, true);
-$rows = penalty_rows($user);
-$totals = penalty_totals($rows);
 $reference = $reportOnly ? '' : input('reference', $_GET);
-if ($reference !== '') {
-    $rows = array_filter($rows, fn(array $row): bool => strcasecmp($row['qr_reference'], $reference) === 0);
-    if (!$rows) {
-        throw new HttpError('This penalty receipt could not be found.', 404);
-    }
+$rows = penalty_rows($user, $reference);
+$totals = penalty_totals($rows);
+if ($reference !== '' && !$rows) {
+    throw new HttpError('This penalty receipt could not be found.', 404);
 }
 page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Incidents and penalties'),
     $student ? 'View your fines, demerit points and current laboratory restrictions.'
@@ -43,7 +40,17 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
 <?php endif ?>
 <?php if (!$reportOnly): ?>
     <section class="section-block">
-        <div class="section-header"><h2><?= $reference ? 'Penalty receipt' : 'Penalty history' ?></h2></div>
+        <div class="section-header"><h2><?= $reference ? 'Penalty receipt' : 'Penalty history' ?></h2>
+            <?php if ($reference !== ''): ?>
+                <?php $documentParams = ['reference' => $rows[0]['qr_reference']]; ?>
+                <a class="button button-secondary" href="<?= e(page_url('penalty-pdf', $documentParams + ['download' => '1'])) ?>">Download PDF</a>
+            <?php endif ?>
+        </div>
+        <?php if ($reference !== ''): ?>
+            <div class="panel panel-padding">
+                <?php qr_code(page_url('penalty-pdf', $documentParams), $documentParams['reference'], 'Penalty document QR reference'); ?>
+            </div>
+        <?php endif ?>
         <div class="panel table-wrap">
             <?php if (!$rows) empty_state('There are no penalties on record.'); ?>
             <?php if ($rows): ?><table>

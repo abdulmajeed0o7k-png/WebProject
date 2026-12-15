@@ -277,7 +277,8 @@ td small { display: block; margin-top: .24rem; color: var(--muted); font-size: .
 .qr-card figcaption { display: grid; gap: .2rem; color: var(--muted); font-size: .84rem; }
 .qr-reference { font: 700 1.05rem/1.25 Consolas, "Courier New", monospace; color: var(--teal-dark); overflow-wrap: anywhere; }
 .scan-video { width: 100%; max-width: 360px; border-radius: 8px; margin-top: .6rem; }
-.scan-status { color: var(--muted); font-size: .86rem; }
+.scan-status { flex-basis: 100%; color: var(--muted); font-size: .86rem; }
+.scan-status:empty { display: none; }
 .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
 .report-chart > p { color: var(--muted); font-size: .88rem; margin-top: .3rem; }
 .report-chart ul { list-style: none; margin: .9rem 0 0; padding: 0; }

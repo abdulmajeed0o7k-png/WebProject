@@ -39,6 +39,7 @@ $routes = [
     'equipment' => ['Equipment borrowing', 'equipment', ['STUDENT', 'TECHNICAL_STAFF']],
     'loans' => ['Borrowing records', 'loans', ['STUDENT', 'TECHNICAL_STAFF']],
     'penalties' => ['Penalties', 'penalties', ['STUDENT', 'TECHNICAL_STAFF', 'SYSTEM_ADMIN', 'LAB_ADMIN']],
+    'penalty-pdf' => ['Penalty document', '', ['STUDENT', ...PENALTY_STAFF]],
     'logout' => ['Sign out', '', $allRoles],
 ];
 
@@ -50,6 +51,17 @@ $method = $_SERVER['REQUEST_METHOD'];
 try {
     $user = signed_in_user();
     if (!$user && !in_array($page, ['login', 'register'], true)) {
+        if ($method === 'GET') {
+            $reference = input('reference', $_GET);
+            unset($_SESSION['qr_destination']);
+            if (in_array($page, ['asset', 'bookings', 'loans', 'penalties', 'penalty-pdf'], true)
+                && preg_match('/\A[A-Z0-9-]{1,64}\z/i', $reference)) {
+                $_SESSION['qr_destination'] = ['page' => $page, 'reference' => $reference];
+                if ($page === 'penalty-pdf' && input('download', $_GET) === '1') {
+                    $_SESSION['qr_destination']['download'] = '1';
+                }
+            }
+        }
         redirect('login');
     }
     if ($user && in_array($page, ['login', 'register'], true)) {
@@ -64,6 +76,13 @@ try {
     }
     if (!in_array($method, ['GET', 'HEAD', 'POST'], true) || ($page === 'logout' && $method !== 'POST')) {
         throw new HttpError('This page does not support that request method.', 405);
+    }
+    if ($page === 'penalty-pdf') {
+        if ($method === 'POST') {
+            throw new HttpError('This page does not accept form submissions.', 405);
+        }
+        require $app . '/modules/penalty_pdf.php';
+        send_penalty_pdf($user, input('reference', $_GET), input('download', $_GET) === '1', $method === 'HEAD');
     }
 
     if ($method === 'POST') {

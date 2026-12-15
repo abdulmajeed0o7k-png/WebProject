@@ -4,7 +4,8 @@ import qrcode from './vendor/qrcode.mjs';
 document.querySelectorAll('canvas[data-qr]').forEach((canvas) => {
     if (canvas.dataset.drawn) return;
     const code = qrcode(0, 'M');
-    code.addData(new URL(canvas.dataset.qr, window.location.href).href);
+    const destination = new URL(canvas.dataset.qr, window.location.href);
+    code.addData(destination.href);
     code.make();
     const modules = code.getModuleCount();
     const cell = 5;

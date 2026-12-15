@@ -1,12 +1,22 @@
 <?php
 declare(strict_types=1);
 
-function penalty_rows(array $user): array
+function penalty_rows(array $user, string $reference = ''): array
 {
-    $where = $user['role'] === 'STUDENT' ? "WHERE v.user_id = ? AND p.status <> 'VOID'" : '';
-    return query("SELECT p.*, v.violation_type, v.description, v.occurred_at, u.full_name
+    $filters = [];
+    $params = [];
+    if ($user['role'] === 'STUDENT') {
+        $filters[] = "v.user_id = ? AND p.status <> 'VOID'";
+        $params[] = $user['user_id'];
+    }
+    if ($reference !== '') {
+        $filters[] = 'p.qr_reference = ?';
+        $params[] = $reference;
+    }
+    $where = $filters ? 'WHERE ' . implode(' AND ', $filters) : '';
+    return query("SELECT p.*, v.violation_type, v.description, v.occurred_at, u.full_name, u.university_id
         FROM penalties p JOIN violations v USING (violation_id) JOIN users u USING (user_id)
-        $where ORDER BY p.issued_at DESC, p.penalty_id DESC", $where ? [$user['user_id']] : [])->fetchAll();
+        $where ORDER BY p.issued_at DESC, p.penalty_id DESC", $params)->fetchAll();
 }
 
 function personal_restrictions(int $id): array

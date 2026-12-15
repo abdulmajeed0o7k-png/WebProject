@@ -15,11 +15,8 @@ page_heading('Equipment details', 'Scan an equipment QR tag or type its referenc
     <div><label for="reference">Equipment reference</label>
         <input id="reference" name="reference" value="<?= e($reference) ?>" placeholder="e.g. EQ-DEMO-501" maxlength="64" required></div>
     <button type="submit" class="button">Find unit</button>
-    <button type="button" class="button button-secondary" data-scan>Scan with camera</button>
-    <p class="scan-status" role="status"></p>
-    <video class="scan-video" hidden muted playsinline></video>
+    <?php qr_scan_controls('EQ'); ?>
 </form>
-<script defer src="assets/scan.js"></script>
 <?php if ($unit): ?>
     <?php $available = unit_available_now($unit); ?>
     <div class="detail-grid">

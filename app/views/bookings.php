@@ -33,11 +33,8 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
         <input type="hidden" name="page" value="bookings">
         <div><label for="reference">Booking reference</label><input id="reference" name="reference" maxlength="64" required placeholder="e.g. BK-DEMO-1001"></div>
         <button type="submit" class="button">Open booking</button>
-        <button type="button" class="button button-secondary" data-scan>Scan with camera</button>
-        <p class="scan-status" role="status"></p>
-        <video class="scan-video" hidden muted playsinline></video>
+        <?php qr_scan_controls('BK'); ?>
     </form>
-    <script defer src="assets/scan.js"></script>
 <?php endif ?>
 <div class="panel table-wrap">
     <?php if (!$rows) empty_state('No laboratory bookings have been recorded.'); ?>

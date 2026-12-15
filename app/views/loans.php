@@ -13,14 +13,16 @@ foreach ($rows as $row) {
     $requests[$row['borrowing_id']][] = $row;
 }
 page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
-    $staff ? 'Look up borrowing references and inspect pickup and return records.' : 'See the status, return deadline and reference for each equipment request.',
+    $staff ? 'Scan or enter a borrowing reference to record pickup or return.' : 'Open a borrowing reference to see its status, return deadline and QR code.',
     page_url('equipment'), $staff ? 'Inventory' : 'Browse equipment');
 ?>
 <?php require __DIR__ . '/notice.php' ?>
 <?php if ($staff): ?>
     <form method="get" action="index.php" class="panel filters compact-filter">
         <input type="hidden" name="page" value="loans">
-        <div><label for="reference">Borrowing reference</label><input id="reference" name="reference" value="<?= e($ref) ?>" placeholder="e.g. BR-DEMO-1101"></div><button type="submit" class="button">Find record</button>
+        <div><label for="reference">Borrowing reference</label><input id="reference" name="reference" value="<?= e($ref) ?>" placeholder="e.g. BR-DEMO-1101" maxlength="64"></div>
+        <button type="submit" class="button">Find record</button>
+        <?php qr_scan_controls('BR'); ?>
     </form>
 <?php endif ?>
 <?php if ($ref): ?><p><a class="text-link" href="<?= e(page_url('loans')) ?>">All borrowing requests</a></p><?php endif ?>
@@ -32,6 +34,11 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
                 <p><?= e($request['purpose']) ?><?= $staff ? ' · ' . e($request['full_name']) . ' (' . e($request['university_id']) . ')' : '' ?></p></div>
             <?= badge($request['status']) ?>
         </div>
+        <?php if (!$staff && $ref !== '' && $request['status'] !== 'CANCELLED'): ?>
+            <div class="loan-footer">
+                <?php qr_code(page_url('loans', ['reference' => $request['qr_reference']]), $request['qr_reference'], 'Borrowing QR reference'); ?>
+            </div>
+        <?php endif ?>
         <div class="table-wrap"><table>
             <thead><tr><th scope="col">Unit</th><th scope="col">Pickup</th><th scope="col">Return deadline</th><th scope="col">Returned</th><th scope="col">Condition</th></tr></thead>
             <tbody><?php foreach ($items as $item): ?>

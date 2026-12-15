@@ -116,9 +116,17 @@ function login(): void
             [password_hash($password, PASSWORD_DEFAULT), $id, $candidate['password_hash']]);
     }
     query('DELETE FROM login_throttles WHERE subject_hash = ? AND time_bucket = ?', [$identity, $bucket]);
+    $destination = $_SESSION['qr_destination'] ?? null;
     $_SESSION = [];
     session_regenerate_id(true);
     $_SESSION['auth'] = ['id' => $id, 'version' => (int) $candidate['auth_version'], 'seen' => time(), 'issued' => time()];
+    if ($destination) {
+        $params = ['reference' => $destination['reference']];
+        if ($destination['page'] === 'penalty-pdf' && isset($destination['download'])) {
+            $params['download'] = '1';
+        }
+        redirect($destination['page'], $params);
+    }
     redirect('dashboard');
 }
 
