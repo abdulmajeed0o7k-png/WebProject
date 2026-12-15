@@ -84,8 +84,9 @@ svg { flex: none; vertical-align: middle; }
 .portal-footer { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: space-between; margin-top: 2.4rem; border-top: 1px solid var(--line); padding: 1rem 0; color: var(--muted); font-size: .8rem; }
 .dashboard-kicker { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; margin-bottom: .85rem; font-size: .85rem; font-weight: 680; color: #375660; }
 .dashboard-kicker time { display: flex; align-items: center; gap: .38rem; color: var(--muted); font-weight: 600; }
-.dashboard-hero { display: flex; align-items: center; min-height: 231px; position: relative; isolation: isolate; overflow: hidden; border-radius: 16px; color: #fff; padding: 2rem clamp(1.4rem, 4vw, 3.2rem); background: #113e43 url("campus.jpg") right 54% / cover no-repeat; }
+.dashboard-hero { display: flex; align-items: center; min-height: 231px; position: relative; isolation: isolate; overflow: hidden; border-radius: 16px; color: #fff; padding: 2rem clamp(1.4rem, 4vw, 3.2rem); background: #113e43; }
 .dashboard-hero::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, #0e373cff 0%, #104347f0 23%, #0f4547cf 47%, #123f4359 72%, #133f4623 100%); }
+.dashboard-hero::after { content: ""; position: absolute; z-index: -2; inset: 0 0 0 auto; width: clamp(min(100%, 235px), 58%, 740px); background: url("umpsa-fakulti-komputeran.png") center 12% / cover no-repeat; mask-image: linear-gradient(90deg, transparent, #000 20%); }
 .hero-copy { max-width: 560px; }
 .hero-label { font-size: .74rem; font-weight: 740; letter-spacing: .15em; margin-bottom: .64rem; display: flex; align-items: center; gap: .5rem; color: #e2efea; }
 .dashboard-hero h1 { font-size: clamp(2.1rem, 4.45vw, 3.6rem); letter-spacing: -.052em; }
@@ -237,7 +238,7 @@ td small { display: block; margin-top: .24rem; color: var(--muted); font-size: .
     .guest-footer { display: block; }
     .guest-footer span { display: block; }
     .portal-main { padding: 1rem .85rem 0; }
-    .dashboard-hero { min-height: 197px; padding: 1.2rem; background-position: 57% center; }
+    .dashboard-hero { min-height: 197px; padding: 1.2rem; }
     .dashboard-hero::before { background: linear-gradient(90deg, #0e373cf7, #104347c7 62%, #123f4390); }
     .dashboard-kicker { font-size: .75rem; }
     .stat-grid, .service-grid, .profile-grid { grid-template-columns: 1fr; }
