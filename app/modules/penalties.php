@@ -36,7 +36,7 @@ function penalty_totals(array $penalties): array
 function manage_penalties(array $staff): void
 {
     require_role($staff, PENALTY_STAFF);
-    $action = choice('action', ['create_incident', 'issue_penalty', 'record_payment', 'dismiss_incident', 'void_penalty']);
+    $action = choice('action', ['create_incident', 'issue_penalty', 'record_payment', 'dismiss_incident', 'void_penalty', 'delete_incident']);
     $message = transaction(function () use ($staff, $action): string {
         locked_user($staff);
         return match ($action) {
@@ -44,6 +44,7 @@ function manage_penalties(array $staff): void
             'issue_penalty' => issue_penalty($staff),
             'record_payment' => record_penalty_payment($staff),
             'dismiss_incident' => dismiss_incident($staff),
+            'delete_incident' => delete_incident($staff),
             default => void_penalty($staff),
         };
     });
@@ -143,6 +144,33 @@ function dismiss_incident(array $staff): string
     query("UPDATE violations SET status = 'DISMISSED' WHERE violation_id = ?", [$violationId]);
     audit((int) $staff['user_id'], 'violations', $violationId, 'DISMISS_INCIDENT', $reason);
     return 'Incident dismissed. Its historical record is retained.';
+}
+
+function incident_can_be_deleted(array $incident): bool
+{
+    return $incident['status'] === 'OPEN' && $incident['penalty_id'] === null
+        && $incident['violation_type'] === 'POLICY_BREACH' && $incident['borrowing_item_id'] === null;
+}
+
+function delete_incident(array $staff): string
+{
+    require_role($staff, PENALTY_STAFF);
+    $violationId = filter_var(input('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($violationId === false) {
+        throw new FormError('Select a valid incident to delete.');
+    }
+
+    $violation = query('SELECT v.status, v.violation_type, v.borrowing_item_id, v.user_id, p.penalty_id
+        FROM violations v LEFT JOIN penalties p ON p.violation_id = v.violation_id
+        WHERE v.violation_id = ? FOR UPDATE', [$violationId])->fetch();
+    if (!$violation || !incident_can_be_deleted($violation)) {
+        throw new FormError('Only a manually recorded open incident without an associated penalty can be deleted.');
+    }
+
+    query('DELETE FROM violations WHERE violation_id = ?', [$violationId]);
+    audit((int) $staff['user_id'], 'violations', $violationId, 'DELETE_INCIDENT',
+        sprintf('Deleted open %s incident for account %d.', $violation['violation_type'], $violation['user_id']));
+    return 'Incident deleted.';
 }
 
 function void_penalty(array $staff): string

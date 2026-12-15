@@ -15,6 +15,7 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
     $student ? 'View your fines, demerit points and current laboratory restrictions.'
         : 'Track violations, verified collections and outstanding balances.');
 ?>
+<?php require __DIR__ . '/notice.php' ?>
 <?php if (!$reference): ?>
     <div class="stat-grid">
         <?php stat_card($student ? 'Demerit points' : 'Issued fines', $student ? $totals['points'] : money($totals['fines']),
@@ -118,7 +119,8 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
     <?php
     $incidentSql = $reportOnly
         ? 'SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC'
-        : 'SELECT v.*, u.full_name FROM violations v JOIN users u USING (user_id) ORDER BY v.occurred_at DESC';
+        : 'SELECT v.*, u.full_name, p.penalty_id FROM violations v JOIN users u USING (user_id)
+            LEFT JOIN penalties p ON p.violation_id = v.violation_id ORDER BY v.occurred_at DESC';
     $incidents = query($incidentSql)->fetchAll();
     ?>
     <section class="section-block">
@@ -128,13 +130,28 @@ page_heading($student ? 'My penalties' : ($reportOnly ? 'Penalty reports' : 'Inc
             <?php if ($incidents): ?><table>
                 <thead><tr><th scope="col">Violation type</th>
                     <?php if ($reportOnly): ?><th scope="col">Incidents</th>
-                    <?php else: ?><th scope="col">Account</th><th scope="col">Occurred</th><th scope="col">Status</th><?php endif ?></tr></thead>
+                    <?php else: ?><th scope="col">Account</th><th scope="col">Occurred</th><th scope="col">Status</th><?php endif ?>
+                    <?php if ($penaltyStaff): ?><th scope="col">Actions</th><?php endif ?></tr></thead>
                 <tbody><?php foreach ($incidents as $incident): ?><tr>
                     <td><strong><?= e(label($incident['violation_type'])) ?></strong>
                         <?php if (!$reportOnly): ?><small><?= e($incident['description']) ?></small><?php endif ?></td>
                     <?php if ($reportOnly): ?><td><?= e($incident['total']) ?></td>
                     <?php else: ?><td><?= e($incident['full_name']) ?></td>
                         <td><?= e(date_label($incident['occurred_at'])) ?></td><td><?= badge($incident['status']) ?></td><?php endif ?>
+                    <?php if ($penaltyStaff): ?><td class="table-actions">
+                        <?php if (incident_can_be_deleted($incident)): ?>
+                            <details>
+                                <summary class="button button-danger">Delete incident</summary>
+                                <form method="post" action="<?= e(page_url('penalties')) ?>" class="compact-action">
+                                    <?php csrf_field() ?>
+                                    <input type="hidden" name="action" value="delete_incident">
+                                    <input type="hidden" name="id" value="<?= e($incident['violation_id']) ?>">
+                                    <p>Permanently delete this incident?</p>
+                                    <button type="submit" class="button button-danger">Confirm delete</button>
+                                </form>
+                            </details>
+                        <?php endif ?>
+                    </td><?php endif ?>
                 </tr><?php endforeach ?></tbody>
             </table><?php endif ?>
         </div>
