@@ -73,6 +73,24 @@ $tilePages = match ($role) {
             were cancelled because of a laboratory closure. <a class="text-link" href="<?= e(page_url('bookings')) ?>">View the reason</a></span></div>
     <?php endif ?>
 <?php endif ?>
+<div class="dashboard-kicker"><span>Dashboard</span><time datetime="<?= e(date('Y-m-d')) ?>"><?= icon('calendar', 16) ?> <?= e($date) ?></time></div>
+<section class="dashboard-hero">
+    <div class="hero-copy">
+        <p class="hero-label"><span></span> FACULTY OF COMPUTING</p>
+        <h1>Welcome, <?= e($firstName) ?>.</h1>
+        <p><?= $role === 'STUDENT' ? 'Manage your lab bookings, equipment and borrowing clearance from your student dashboard.'
+            : 'Manage your laboratory activity and access the tools assigned to your account.' ?></p>
+    </div>
+</section>
+<section class="section-block" aria-labelledby="summary-heading">
+    <div class="section-header"><div><h2 id="summary-heading">At a glance</h2></div>
+        <?php if ($role === 'STUDENT'): ?>
+            <a class="clearance-shortcut" href="<?= e(page_url('clearance')) ?>">Borrowing clearance
+                <?= badge($clearance ?: 'UNSUBMITTED', $clearance ? null : 'Not submitted') ?></a>
+        <?php endif ?>
+    </div>
+    <div class="stat-grid"><?php foreach ($stats as $stat) stat_card(...$stat); ?></div>
+</section>
 <?php if ($role === 'STUDENT'): ?>
     <?php
     // Module 3 student dashboard (FR307): custody, overdue warning, actual
@@ -125,35 +143,6 @@ $tilePages = match ($role) {
         </div>
     </section>
 <?php endif ?>
-<div class="dashboard-kicker"><span>Dashboard</span><time datetime="<?= e(date('Y-m-d')) ?>"><?= icon('calendar', 16) ?> <?= e($date) ?></time></div>
-<section class="dashboard-hero">
-    <div class="hero-copy">
-        <p class="hero-label"><span></span> FACULTY OF COMPUTING</p>
-        <h1>Welcome, <?= e($firstName) ?>.</h1>
-        <p><?= $role === 'STUDENT' ? 'Manage your lab bookings, equipment and borrowing clearance from your student dashboard.'
-            : 'Manage your laboratory activity and access the tools assigned to your account.' ?></p>
-    </div>
-</section>
-<section class="section-block" aria-labelledby="summary-heading">
-    <div class="section-header"><div><h2 id="summary-heading">At a glance</h2></div>
-        <?php if ($role === 'STUDENT'): ?>
-            <a class="clearance-shortcut" href="<?= e(page_url('clearance')) ?>">Borrowing clearance
-                <?= badge($clearance ?: 'UNSUBMITTED', $clearance ? null : 'Not submitted') ?></a>
-        <?php endif ?>
-    </div>
-    <div class="stat-grid"><?php foreach ($stats as $stat) stat_card(...$stat); ?></div>
-</section>
-<section class="section-block" aria-labelledby="services-heading">
-    <div class="section-header"><div><h2 id="services-heading">Lab services</h2><p>Open a module to manage your laboratory activity.</p></div></div>
-    <div class="service-grid">
-        <?php foreach ($tilePages as $target): [$symbol, $color, $name, $copy] = $tiles[$target]; ?>
-            <a class="service-card" href="<?= e(page_url($target)) ?>">
-                <span class="tile-icon tile-<?= e($color) ?>"><?= icon($symbol, 23) ?></span>
-                <div><h3><?= e($name) ?></h3><p><?= e($copy) ?></p></div>
-            </a>
-        <?php endforeach ?>
-    </div>
-</section>
 <?php if ($personalBookings || $role === 'LAB_ADMIN'): ?>
     <section class="section-block" aria-labelledby="upcoming-heading">
         <div class="section-header"><h2 id="upcoming-heading">Upcoming bookings</h2>
@@ -232,3 +221,14 @@ $tilePages = match ($role) {
         </div>
     </section>
 <?php endif ?>
+<section class="section-block" aria-labelledby="services-heading">
+    <div class="section-header"><div><h2 id="services-heading">Lab services</h2><p>Open a module to manage your laboratory activity.</p></div></div>
+    <div class="service-grid">
+        <?php foreach ($tilePages as $target): [$symbol, $color, $name, $copy] = $tiles[$target]; ?>
+            <a class="service-card" href="<?= e(page_url($target)) ?>">
+                <span class="tile-icon tile-<?= e($color) ?>"><?= icon($symbol, 23) ?></span>
+                <div><h3><?= e($name) ?></h3><p><?= e($copy) ?></p></div>
+            </a>
+        <?php endforeach ?>
+    </div>
+</section>
