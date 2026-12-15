@@ -13,7 +13,7 @@ foreach ($rows as $row) {
     $requests[$row['borrowing_id']][] = $row;
 }
 page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
-    $staff ? 'Scan or enter a borrowing reference to record pickup or return.' : 'Open a borrowing reference to see its status, return deadline and QR code.',
+    $staff ? 'Enter a borrowing reference to record pickup or return.' : 'Open a borrowing reference to see its status, return deadline and QR code.',
     page_url('equipment'), $staff ? 'Inventory' : 'Browse equipment');
 ?>
 <?php require __DIR__ . '/notice.php' ?>
@@ -22,7 +22,6 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
         <input type="hidden" name="page" value="loans">
         <div><label for="reference">Borrowing reference</label><input id="reference" name="reference" value="<?= e($ref) ?>" placeholder="e.g. BR-DEMO-1101" maxlength="64"></div>
         <button type="submit" class="button">Find record</button>
-        <?php qr_scan_controls('BR'); ?>
     </form>
 <?php endif ?>
 <?php if ($ref): ?><p><a class="text-link" href="<?= e(page_url('loans')) ?>">All borrowing requests</a></p><?php endif ?>

@@ -137,18 +137,6 @@ function qr_code(string $url, string $reference, string $caption): void
     <?php
 }
 
-function qr_scan_controls(string $prefix): void
-{
-    ?>
-    <button type="button" class="button button-secondary" data-scan="<?= e($prefix) ?>">Scan with camera</button>
-    <button type="button" class="button button-secondary" data-stop-scan hidden>Stop camera</button>
-    <p class="scan-status" role="status"></p>
-    <video class="scan-video" hidden autoplay muted playsinline aria-label="QR camera preview"></video>
-    <script defer src="assets/vendor/jsQR.js"></script>
-    <script defer src="assets/scan.js"></script>
-    <?php
-}
-
 // A bar chart drawn with meter elements (allowed by the page's content security policy) plus its data table.
 function report_chart(string $title, string $description, array $rows, string $valueLabel, string $empty, ?callable $format = null): void
 {

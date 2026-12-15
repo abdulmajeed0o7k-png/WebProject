@@ -217,7 +217,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     ?>
     <?php require __DIR__ . '/notice.php' ?>
     <div class="tabs"><a class="tab-selected" href="<?= e(page_url('inventory')) ?>">Units</a><a href="<?= e(page_url('inventory', ['view' => 'models'])) ?>">Models</a>
-        <a href="<?= e(page_url('asset')) ?>">Scan or enter a reference</a></div>
+        <a href="<?= e(page_url('asset')) ?>">Enter an equipment reference</a></div>
     <form method="get" action="index.php" class="panel filters">
         <input type="hidden" name="page" value="inventory">
         <div><label for="q">Asset tag, model or serial</label><input id="q" name="q" maxlength="100" value="<?= e($search) ?>"></div>

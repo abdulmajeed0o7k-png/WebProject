@@ -49,18 +49,16 @@ Use `CB24002`, `CB24003`, and `CB24004` to demonstrate pending, rejected, and de
 | Hardware borrowing and return | Equipment search, borrowing clearance and restriction checks, multi-unit requests, cancellation before pickup, and views of pickup, deadline, overdue, and inspection records |
 | Penalties | Personal penalty history and restrictions, authorized incident and receipt views, and reports on fines, collections, and balances |
 
-## QR codes and camera scanning
+## QR codes and reference lookup
 
 | Module | Display the code | Look up the record |
 | --- | --- | --- |
-| 1 · Equipment | In **Equipment inventory**, open an approved unit and show its QR tag. | Choose **Scan or enter a reference** in the inventory and use the camera or type the equipment reference. |
-| 2 · Reservations | In **My bookings**, open a confirmed booking reference. | Use the camera or enter the reference on the bookings page. Attendance actions follow the booking's scheduled times and permissions. |
-| 3 · Borrowing | As a student, open **Equipment borrowing**, choose **My requests**, and open a borrowing reference. | As Lab Technical Staff, open **Borrowing desk**, then **Borrowing records**. Scan or enter the reference and use the existing checkout or return inspection form. |
+| 1 · Equipment | In **Equipment inventory**, open an approved unit and show its QR tag. | Choose **Enter an equipment reference** in the inventory and type the equipment reference. |
+| 2 · Reservations | In **My bookings**, open a confirmed booking reference. | Enter the reference on the bookings page. Attendance actions follow the booking's scheduled times and permissions. |
+| 3 · Borrowing | As a student, open **Equipment borrowing**, choose **My requests**, and open a borrowing reference. | As Lab Technical Staff, open **Borrowing desk**, then **Borrowing records**. Enter the reference and use the checkout or return inspection form. |
 | 4 · Penalties | In **Penalties**, open a reference under **Penalty history** to show the receipt QR code. | Use the phone's Camera app to open the receipt as the owning student or authorized penalty staff. |
 
-**Scan with camera** uses the browser's QR detector when it supports QR codes and falls back to the bundled [jsQR decoder](https://www.npmjs.com/package/jsqr/v/1.4.0). It needs camera permission and a secure browser context, such as HTTPS or localhost on the device running the scanner. **Stop camera** closes the preview. The reference field remains available if the camera cannot start.
-
-For a phone demo, use a portal address the phone can reach. On a trusted local network, run `ipconfig` on the XAMPP computer to find its LAN IPv4 address and open the portal on both devices using that address in place of `localhost`. Display the QR code again at that address before scanning it with the phone's Camera app. A code generated at localhost points back to the device scanning it. The portal asks the phone user to sign in if needed and then opens the requested record with the usual access checks. Use HTTPS with a certificate the phone trusts for in-portal camera scanning from another device.
+The portal displays QR codes and provides reference fields for looking up records. It does not request camera access.
 
 Clearance documents (PDF, JPG, or PNG, up to 5 MB each) are checked against their real content and stored under random names in `storage/`, outside `public/`. Only the owner and Lab Technical Staff can open them, through the portal. Set `MYFKLAB_STORAGE_PATH` to move this folder outside the web root on a shared host. The demo clearance rows point to placeholder file names, so their documents show as not available.
 

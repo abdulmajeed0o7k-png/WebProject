@@ -8,14 +8,13 @@ if ($reference !== '') {
         throw new HttpError('No approved equipment unit matches this reference.', 404);
     }
 }
-page_heading('Equipment details', 'Scan an equipment QR tag or type its reference to see the unit, its location and whether it is available now.');
+page_heading('Equipment details', 'Enter an equipment reference to see the unit, its location and whether it is available now.');
 ?>
 <form method="get" action="index.php" class="panel filters compact-filter">
     <input type="hidden" name="page" value="asset">
     <div><label for="reference">Equipment reference</label>
         <input id="reference" name="reference" value="<?= e($reference) ?>" placeholder="e.g. EQ-DEMO-501" maxlength="64" required></div>
     <button type="submit" class="button">Find unit</button>
-    <?php qr_scan_controls('EQ'); ?>
 </form>
 <?php if ($unit): ?>
     <?php $available = unit_available_now($unit); ?>

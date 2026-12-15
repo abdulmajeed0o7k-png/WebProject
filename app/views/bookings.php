@@ -25,7 +25,7 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
                 <div><dt>Expected duration</dt><dd><?= e(date_label($booked['start_at'])) ?> to <?= e(date_label($booked['end_at'], 'g:i A')) ?>
                     (<?= e(number_format((strtotime($booked['end_at']) - strtotime($booked['start_at'])) / 3600, 1)) ?> hours)</dd></div>
             </dl>
-            <p class="form-hint">Scan this code at the lab door, or type the reference on the bookings page, to open this booking and check in.</p></div>
+            <p class="form-hint">Enter the reference on the bookings page to open this booking and check in.</p></div>
         <?php if ($booked['status'] !== 'CANCELLED') qr_code(page_url('bookings', ['reference' => $booked['qr_reference']]), $booked['qr_reference'], 'Booking QR reference'); ?>
     </section>
 <?php else: ?>
@@ -33,7 +33,6 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
         <input type="hidden" name="page" value="bookings">
         <div><label for="reference">Booking reference</label><input id="reference" name="reference" maxlength="64" required placeholder="e.g. BK-DEMO-1001"></div>
         <button type="submit" class="button">Open booking</button>
-        <?php qr_scan_controls('BK'); ?>
     </form>
 <?php endif ?>
 <div class="panel table-wrap">
