@@ -28,15 +28,19 @@ function personal_restrictions(int $id): array
 
 function penalty_totals(array $penalties): array
 {
-    $totals = ['fines' => 0, 'paid' => 0, 'balance' => 0, 'points' => 0];
+    // Money that was verified as received stays counted after its penalty is voided: voiding cancels the
+    // fine and its points, not the payment. 'void_paid' is that money, so reports can show it separately.
+    $totals = ['fines' => 0, 'paid' => 0, 'balance' => 0, 'points' => 0, 'void_paid' => 0];
     foreach ($penalties as $penalty) {
-        if ($penalty['status'] !== 'VOID') {
+        $totals['paid'] += $penalty['paid_amount'];
+        if ($penalty['status'] === 'VOID') {
+            $totals['void_paid'] += $penalty['paid_amount'];
+        } else {
             $totals['fines'] += $penalty['fine_amount'];
-            $totals['paid'] += $penalty['paid_amount'];
+            $totals['balance'] += $penalty['fine_amount'] - $penalty['paid_amount'];
             $totals['points'] += $penalty['demerit_points'];
         }
     }
-    $totals['balance'] = $totals['fines'] - $totals['paid'];
     return $totals;
 }
 
@@ -60,7 +64,14 @@ function manage_penalties(array $staff): void
         };
     });
     set_flash($message);
-    redirect('penalties');
+    // Payment and void forms live in History and Payments or on a receipt page; return there.
+    // Incident actions return to Review and Issue, the page's default section.
+    $reference = input('reference', $_GET);
+    redirect('penalties', match (true) {
+        !in_array($action, ['record_payment', 'void_penalty'], true) => [],
+        $reference !== '' => ['reference' => $reference],
+        default => ['view' => 'history'],
+    });
 }
 
 function create_policy_incident(array $staff): string

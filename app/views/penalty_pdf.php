@@ -40,6 +40,10 @@
         .total .value { font-size: 11.5pt; }
         .note { margin-top: 3pt; font-size: 6.5pt; color: #3e5660; }
 
+        .qr { margin: 2pt 0 5pt; text-align: center; }
+        .qr img { width: 24mm; height: 24mm; }
+        .qr p { margin-top: 1pt; font-size: 6pt; color: #3e5660; }
+
         .foot { text-align: center; font-size: 6pt; line-height: 1.45; color: #3e5660; }
         .foot strong { color: #14262d; }
         .end { margin-top: 4pt; text-align: center; font-size: 6pt; letter-spacing: 1pt; color: #3e5660; }
@@ -107,6 +111,11 @@
         <p class="note">This penalty has been voided. It carries no outstanding balance or active demerit points.</p>
         <div class="rule"></div>
     <?php endif ?>
+
+    <div class="qr">
+        <img src="<?= e($qrImage) ?>" alt="QR code for penalty <?= e($penalty['qr_reference']) ?>">
+        <p>Scan to open this receipt in MyFKLab (sign-in required)</p>
+    </div>
 
     <div class="foot">
         <p><strong>MyFKLab · Faculty of Computing · UMPSA</strong></p>

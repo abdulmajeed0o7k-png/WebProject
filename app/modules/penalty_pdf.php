@@ -19,6 +19,9 @@ function penalty_document_pdf(array $penalty): string
     $balance = $voided ? 0.0 : max(0.0, round((float) $penalty['fine_amount'] - (float) $penalty['paid_amount'], 2));
     // The official UMPSA emblem, as a JPEG on white because this PHP build has no GD for transparent PNGs.
     $logo = 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/brand/umpsa-emblem-print.jpg'));
+    // The same address as the web receipt's QR code: this PDF, opened after signing in (FR402, NFR08).
+    require_once __DIR__ . '/qr_matrix.php';
+    $qrImage = 'data:image/svg+xml;base64,' . base64_encode(qr_svg(absolute_url(page_url('penalty-pdf', ['reference' => $penalty['qr_reference']]))));
 
     ob_start();
     try {
@@ -66,6 +69,18 @@ function penalty_document_pdf(array $penalty): string
             $pdf->getFontMetrics()->getFont('DejaVu Sans', 'normal'), 6, [0.24, 0.34, 0.38]);
     }
     return $pdf->output();
+}
+
+// The site address as the browser used it, so a scanned code opens the same server.
+function absolute_url(string $relative): string
+{
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9.-]+(:\d{1,5})?$/', $host)) {
+        $host = 'localhost';
+    }
+    $scheme = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
+    $directory = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/');
+    return $scheme . '://' . $host . $directory . '/' . $relative;
 }
 
 function send_penalty_pdf(array $user, string $reference, bool $download, bool $headOnly): never
