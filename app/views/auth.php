@@ -1,16 +1,16 @@
 <?php $registering = $page === 'register'; ?>
 <div class="auth-shell">
     <section class="auth-image" aria-label="Campus illustration">
-        <div class="auth-image-top"><span class="image-tag"><?= icon('pin', 16) ?> PEKAN, PAHANG</span></div>
+        <div class="auth-image-top"><span class="image-tag"><?= icon('pin', 16) ?> Pekan, Pahang</span></div>
         <div class="auth-image-copy">
-            <div class="gold-rule"></div>
             <h2>Your campus labs,<br>in one place.</h2>
             <p>Reserve lab spaces, borrow equipment, and keep track of your laboratory activity.</p>
         </div>
     </section>
     <section class="auth-card" aria-labelledby="auth-heading">
         <div class="auth-card-inner">
-            <span class="tile-icon tile-teal auth-icon"><?= icon($registering ? 'user' : 'lock', 23) ?></span>
+            <img class="auth-logo" src="assets/brand/umpsa-logo.png" width="365" height="273"
+                alt="Universiti Malaysia Pahang Al-Sultan Abdullah (UMPSA)">
             <h1 id="auth-heading"><?= $registering ? 'Create your account' : 'Sign in to MyFKLab' ?></h1>
             <p class="auth-subtitle"><?= $registering
                 ? 'Student accounts require approval before you can sign in.'

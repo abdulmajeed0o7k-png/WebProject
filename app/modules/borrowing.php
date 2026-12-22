@@ -235,6 +235,21 @@ function checkout_borrowing(array $staff, array $borrowing): array
     if (!$deadline || $deadline->format('Y-m-d\TH:i') !== $deadlineInput || $deadline <= new DateTimeImmutable()) {
         throw new FormError('Enter an expected return time after the current time.');
     }
+    $expectedReturn = $deadline->format('Y-m-d H:i:s');
+    $custody = [date('Y-m-d H:i:s'), $expectedReturn];
+
+    // The student must still be eligible at the desk, not only when the request was made.
+    $studentId = (int) $borrowing['student_id'];
+    $student = query('SELECT account_status FROM users WHERE user_id = ? FOR UPDATE', [$studentId])->fetch();
+    if (!$student || $student['account_status'] !== 'ACTIVE') {
+        throw new FormError('Checkout blocked: the student account is no longer active.');
+    }
+    if ((latest_clearance($studentId)['status'] ?? '') !== 'APPROVED') {
+        throw new FormError('Checkout blocked: the student no longer holds approved borrowing clearance.');
+    }
+    if (has_restriction($studentId, 'borrowing', $custody)) {
+        throw new FormError('Checkout blocked: an active penalty restriction prevents this student from borrowing equipment.');
+    }
     $items = query('SELECT i.borrowing_item_id, i.equipment_id, e.asset_tag FROM borrowing_items i
         JOIN equipment e USING (equipment_id) WHERE i.borrowing_id = ? ORDER BY i.borrowing_item_id FOR UPDATE',
         [$borrowing['borrowing_id']])->fetchAll();
@@ -247,8 +262,17 @@ function checkout_borrowing(array $staff, array $borrowing): array
         if (!$unit || $unit['approval_status'] !== 'APPROVED' || $unit['service_status'] !== 'SERVICEABLE') {
             throw new FormError($item['asset_tag'] . ' is not serviceable for checkout.');
         }
+        // Same overlap rule as a request: the unit must stay free from now until the expected return.
+        if (!equipment_available_except((int) $item['equipment_id'], $custody, (int) $borrowing['borrowing_id'])) {
+            $next = query("SELECT b.requested_start_at FROM borrowing_items i JOIN borrowings b USING (borrowing_id)
+                WHERE i.equipment_id = ? AND b.borrowing_id <> ? AND b.status = 'CONFIRMED' AND b.requested_end_at > ?
+                AND b.requested_start_at < ? ORDER BY b.requested_start_at LIMIT 1",
+                [$item['equipment_id'], $borrowing['borrowing_id'], $custody[0], $custody[1]])->fetchColumn();
+            throw new FormError($item['asset_tag'] . ($next
+                ? ' is reserved by another request from ' . date_label($next) . '. Choose an expected return time before then.'
+                : ' is still on loan under another borrowing record.'));
+        }
     }
-    $expectedReturn = $deadline->format('Y-m-d H:i:s');
     query('UPDATE borrowing_items SET pickup_at = NOW(), expected_return_at = ? WHERE borrowing_id = ? AND pickup_at IS NULL',
         [$expectedReturn, $borrowing['borrowing_id']]);
     query("UPDATE borrowings SET status = 'ACTIVE' WHERE borrowing_id = ? AND status = 'CONFIRMED'",

@@ -96,7 +96,7 @@ $tabs = function (string $current): void { ?>
             <section class="section-block"><div class="section-header"><h2>Bookings affected by this closure</h2></div>
                 <div class="panel table-wrap"><table>
                     <thead><tr><th scope="col">Reference</th><th scope="col">Booked by</th><th scope="col">Space</th><th scope="col">Schedule</th></tr></thead>
-                    <tbody><?php foreach ($conflicts as $row): ?><tr><td><?= e($row['qr_reference']) ?></td>
+                    <tbody><?php foreach ($conflicts as $row): ?><tr><td><span class="ref"><?= e($row['qr_reference']) ?></span></td>
                         <td><?= e($row['full_name']) ?><small><?= e($row['university_id']) ?></small></td><td><?= e($row['space_name']) ?></td>
                         <td><?= e(date_label($row['start_at'])) ?><small>Ends <?= e(date_label($row['end_at'])) ?></small></td></tr><?php endforeach ?></tbody>
                 </table></div>

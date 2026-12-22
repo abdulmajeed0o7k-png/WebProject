@@ -44,7 +44,7 @@ $tiles = [
     'spaces' => ['flask', 'teal', 'Lab reservations', $role === 'LAB_ADMIN'
         ? 'View laboratories, workstations and scheduled bookings.'
         : 'Find a laboratory room or workstation and reserve a time slot.'],
-    'equipment' => ['box', 'blue', $role === 'TECHNICAL_STAFF' ? 'Equipment inventory' : 'Equipment borrowing',
+    'equipment' => ['swap', 'blue', $role === 'TECHNICAL_STAFF' ? 'Equipment inventory' : 'Equipment borrowing',
         $role === 'TECHNICAL_STAFF' ? 'Review registered equipment units and service status.'
             : 'Browse available equipment and request units for your coursework.'],
     'penalties' => ['shield', 'gold', $role === 'LAB_ADMIN' ? 'Penalty reports' : 'Penalties',
@@ -76,7 +76,7 @@ $tilePages = match ($role) {
 <div class="dashboard-kicker"><span>Dashboard</span><time datetime="<?= e(date('Y-m-d')) ?>"><?= icon('calendar', 16) ?> <?= e($date) ?></time></div>
 <section class="dashboard-hero">
     <div class="hero-copy">
-        <p class="hero-label"><span></span> FACULTY OF COMPUTING</p>
+        <p class="hero-label">Faculty of Computing</p>
         <h1>Welcome, <?= e($firstName) ?>.</h1>
         <p><?= $role === 'STUDENT' ? 'Manage your lab bookings, equipment and borrowing clearance from your student dashboard.'
             : 'Manage your laboratory activity and access the tools assigned to your account.' ?></p>
@@ -116,6 +116,35 @@ $tilePages = match ($role) {
         </div>
     </section>
 <?php endif ?>
+<?php if ($role === 'TECHNICAL_STAFF'): ?>
+    <?php
+    // Module 3 desk reports: custody counts (COUNT/SUM), requests by status (single table: borrowings)
+    // and the most borrowed equipment models (borrowing_items joined with equipment and models).
+    $desk = query("SELECT
+        COUNT(CASE WHEN pickup_at IS NOT NULL AND return_condition IS NULL THEN 1 END) AS on_loan,
+        COUNT(CASE WHEN pickup_at IS NOT NULL AND return_condition IS NULL AND expected_return_at < NOW() THEN 1 END) AS overdue,
+        COALESCE(SUM(CASE WHEN returned_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, pickup_at, returned_at) END), 0) / 3600 AS hours
+        FROM borrowing_items")->fetch();
+    $requestStatus = query('SELECT status, COUNT(*) AS total FROM borrowings GROUP BY status ORDER BY total DESC, status')
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+    $topModels = query('SELECT m.model_name, COUNT(*) AS items FROM borrowing_items i
+        JOIN equipment e USING (equipment_id) JOIN equipment_models m USING (model_id)
+        GROUP BY m.model_id, m.model_name ORDER BY items DESC, m.model_name LIMIT 6')->fetchAll(PDO::FETCH_KEY_PAIR);
+    ?>
+    <section class="section-block" aria-labelledby="borrowing-reports-heading">
+        <div class="section-header"><div><h2 id="borrowing-reports-heading">Borrowing reports</h2>
+            <p>Equipment in custody, borrowing requests by status and the most requested equipment models.</p></div><a class="text-link" href="<?= e(page_url('loans')) ?>">View borrowing records</a></div>
+        <div class="stat-grid">
+            <?php stat_card('Items on loan', (int) $desk['on_loan'], 'Collected and not yet returned', 'box', 'blue'); ?>
+            <?php stat_card('Overdue items', (int) $desk['overdue'], 'On loan past the expected return', 'alert', 'gold'); ?>
+            <?php stat_card('Borrowing hours', number_format((float) $desk['hours'], 2), 'Total time of returned items', 'clock', 'teal'); ?>
+        </div>
+        <div class="report-grid">
+            <?php report_chart('Borrowing requests by status', 'Each request is counted once (borrowings table).', array_combine(array_map('label', array_keys($requestStatus)), $requestStatus), 'Requests', 'No borrowing requests are recorded.'); ?>
+            <?php report_chart('Most borrowed equipment models', 'Borrowed items per model (borrowing items joined with equipment and models).', $topModels, 'Items', 'No equipment has been borrowed yet.'); ?>
+        </div>
+    </section>
+<?php endif ?>
 <?php if (in_array($role, ['TECHNICAL_STAFF', 'LAB_ADMIN'], true)): ?>
     <?php
     // Module 4 reports (FR407). VOID records remain visible in history but do
@@ -128,6 +157,19 @@ $tilePages = match ($role) {
     $violationTrend = query('SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC')
         ->fetchAll(PDO::FETCH_KEY_PAIR);
     $penaltyStatus = query('SELECT status, COUNT(*) AS total FROM penalties GROUP BY status ORDER BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
+    // Fines by violation type (penalties joined with violations, SUM) and fines issued per month over six months.
+    $finesByType = query("SELECT v.violation_type, SUM(p.fine_amount) AS fines FROM penalties p
+        JOIN violations v USING (violation_id) WHERE p.status <> 'VOID' GROUP BY v.violation_type ORDER BY fines DESC")
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+    $monthlyFines = [];
+    for ($i = 5; $i >= 0; $i--) {
+        $monthlyFines[date('Y-m', strtotime("first day of -$i month"))] = 0;
+    }
+    foreach (query("SELECT DATE_FORMAT(issued_at, '%Y-%m') AS month, SUM(fine_amount) AS fines FROM penalties
+        WHERE status <> 'VOID' AND issued_at >= ? GROUP BY month", [array_key_first($monthlyFines) . '-01'])->fetchAll() as $row) {
+        $monthlyFines[$row['month']] = (float) $row['fines'];
+    }
+    $monthlyFines = array_combine(array_map(fn (string $month): string => date_label($month . '-01', 'M Y'), array_keys($monthlyFines)), $monthlyFines);
     ?>
     <section class="section-block" aria-labelledby="penalty-reports-heading">
         <div class="section-header"><div><h2 id="penalty-reports-heading">Penalty reports</h2>
@@ -140,6 +182,8 @@ $tilePages = match ($role) {
         <div class="report-grid">
             <?php report_chart('Violation trends', 'All incident records grouped by violation type.', array_combine(array_map('label', array_keys($violationTrend)), $violationTrend), 'Incidents', 'No incidents are recorded.'); ?>
             <?php report_chart('Penalty records by status', 'Penalty records grouped by their current financial status.', array_combine(array_map('label', array_keys($penaltyStatus)), $penaltyStatus), 'Penalties', 'No penalties are recorded.'); ?>
+            <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines have been issued.', fn ($value): string => money($value)); ?>
+            <?php report_chart('Monthly issued fines', 'Non-void fines issued in each of the last six months (penalties table).', $monthlyFines, 'Fines', 'No fines were issued in the last six months.', fn ($value): string => money($value)); ?>
         </div>
     </section>
 <?php endif ?>
@@ -228,6 +272,7 @@ $tilePages = match ($role) {
             <a class="service-card" href="<?= e(page_url($target)) ?>">
                 <span class="tile-icon tile-<?= e($color) ?>"><?= icon($symbol, 23) ?></span>
                 <div><h3><?= e($name) ?></h3><p><?= e($copy) ?></p></div>
+                <?= icon('chevron', 18) ?>
             </a>
         <?php endforeach ?>
     </div>

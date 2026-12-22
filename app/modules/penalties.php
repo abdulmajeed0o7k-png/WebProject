@@ -46,11 +46,12 @@ function penalty_totals(array $penalties): array
 function manage_penalties(array $staff): void
 {
     require_role($staff, PENALTY_STAFF);
-    $action = choice('action', ['create_incident', 'issue_penalty', 'record_payment', 'dismiss_incident', 'void_penalty', 'delete_incident']);
+    $action = choice('action', ['create_incident', 'update_incident', 'issue_penalty', 'record_payment', 'dismiss_incident', 'void_penalty', 'delete_incident']);
     $message = transaction(function () use ($staff, $action): string {
         locked_user($staff);
         return match ($action) {
             'create_incident' => create_policy_incident($staff),
+            'update_incident' => update_incident($staff),
             'issue_penalty' => issue_penalty($staff),
             'record_payment' => record_penalty_payment($staff),
             'dismiss_incident' => dismiss_incident($staff),
@@ -83,6 +84,36 @@ function create_policy_incident(array $staff): string
     return 'Policy-breach incident recorded for review.';
 }
 
+// Corrects an incident before a penalty is issued. The violation type is fixed because it sets the
+// demerit points; the time can only change for a manually recorded incident, because equipment
+// incidents take theirs from the return inspection.
+function update_incident(array $staff): string
+{
+    $violationId = (int) input('id');
+    $violation = query('SELECT * FROM violations WHERE violation_id = ? FOR UPDATE', [$violationId])->fetch();
+    if (!$violation || $violation['status'] !== 'OPEN') {
+        throw new FormError('Only an open incident that has not been penalised can be edited.');
+    }
+    $description = field('description', 'Incident description', 2000);
+    $occurred = $violation['occurred_at'];
+    if ($violation['borrowing_item_id'] === null) {
+        $occurredInput = input('occurred_at');
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $occurredInput);
+        if (!$date || $date->format('Y-m-d\TH:i') !== $occurredInput || $date > new DateTimeImmutable()) {
+            throw new FormError('Enter an incident time that is not in the future.');
+        }
+        $occurred = $date->format('Y-m-d H:i:s');
+    }
+    if ($description === $violation['description'] && $occurred === $violation['occurred_at']) {
+        return 'No incident details changed.';
+    }
+    query('UPDATE violations SET description = ?, occurred_at = ? WHERE violation_id = ? AND status = \'OPEN\'',
+        [$description, $occurred, $violationId]);
+    audit((int) $staff['user_id'], 'violations', $violationId, 'UPDATE_INCIDENT',
+        'Corrected incident details. Previous time ' . $violation['occurred_at'] . '; previous description: ' . $violation['description']);
+    return 'Incident details updated. The previous details are kept in the audit log.';
+}
+
 function penalty_points(string $type): int
 {
     return match ($type) {
@@ -111,14 +142,30 @@ function issue_penalty(array $staff): string
         throw new FormError('The payment due date must be today or later.');
     }
     $points = penalty_points($violation['violation_type']);
-    query('INSERT INTO penalties (violation_id, issued_by, fine_amount, demerit_points, due_date, qr_reference)
-        VALUES (?,?,?,?,?,?)', [$violationId, $staff['user_id'], $fine, $points, $due, resource_reference('PN')]);
+    // A voided penalty stays as history; a replacement may be issued, but never a second active one.
+    if (query("SELECT 1 FROM penalties WHERE violation_id = ? AND status <> 'VOID' LIMIT 1", [$violationId])->fetchColumn()) {
+        throw new FormError('This incident already has an active penalty.');
+    }
+    $replaces = query("SELECT qr_reference FROM penalties WHERE violation_id = ? AND status = 'VOID' ORDER BY penalty_id DESC LIMIT 1",
+        [$violationId])->fetchColumn();
+    try {
+        query('INSERT INTO penalties (violation_id, issued_by, fine_amount, demerit_points, due_date, qr_reference)
+            VALUES (?,?,?,?,?,?)', [$violationId, $staff['user_id'], $fine, $points, $due, resource_reference('PN')]);
+    } catch (PDOException $error) {
+        if (is_duplicate($error)) {
+            throw new FormError($replaces
+                ? 'A replacement penalty needs database migration 002_allow_penalty_reissue.sql. Ask the administrator to run it.'
+                : 'This incident already has a penalty.');
+        }
+        throw $error;
+    }
     $penaltyId = (int) db()->lastInsertId();
     query("UPDATE violations SET status = 'PENALIZED' WHERE violation_id = ?", [$violationId]);
     sync_demerit_restriction((int) $violation['user_id']);
     audit((int) $staff['user_id'], 'penalties', $penaltyId, 'ISSUE_PENALTY',
-        'Issued ' . money($fine) . " penalty with $points demerit points for " . $violation['full_name'] . '.');
-    return 'Penalty issued with ' . $points . ' demerit points and a QR receipt.';
+        'Issued ' . money($fine) . " penalty with $points demerit points for " . $violation['full_name'] . '.'
+        . ($replaces ? ' Replaces voided penalty ' . $replaces . '.' : ''));
+    return ($replaces ? 'Replacement penalty' : 'Penalty') . ' issued with ' . $points . ' demerit points and a QR receipt.';
 }
 
 function record_penalty_payment(array $staff): string
@@ -129,6 +176,13 @@ function record_penalty_payment(array $staff): string
         throw new FormError('Only an unpaid issued penalty can receive a payment record.');
     }
     $receipt = strtoupper(field('payment_receipt', 'Payment receipt reference', 100));
+    // A payment receipt identifies the bursary transaction, so it can never be a penalty's own QR reference.
+    if ($receipt === strtoupper($penalty['qr_reference'])) {
+        throw new FormError('Enter the verified payment transaction reference, not the penalty reference.');
+    }
+    if (query('SELECT 1 FROM penalties WHERE qr_reference = ?', [$receipt])->fetch()) {
+        throw new FormError('That is a penalty reference. Enter the verified payment transaction reference.');
+    }
     try {
         query("UPDATE penalties SET status = 'PAID', payment_receipt = ?, paid_amount = fine_amount, paid_at = NOW()
             WHERE penalty_id = ? AND status = 'ISSUED'", [$receipt, $penaltyId]);
@@ -201,32 +255,51 @@ function void_penalty(array $staff): string
 
 // The proposal defines the thresholds. One semester is represented as six
 // calendar months because no institution-specific semester calendar is stored.
-// Generated restrictions have an identifiable reason, so this function never
-// changes a future manual restriction.
+//   0 points: no restriction          1-19: warning
+//   20-49: borrowing, one semester    50-79: borrowing and room booking, two semesters
+//   exactly 80: faculty confirmation required. The two-semester suspension stays in force while the
+//               faculty decides, so reaching 80 never lifts a suspension and never becomes permanent by itself.
+//   above 80: all laboratory privileges revoked for the remaining study duration (no end date).
+// Generated restrictions have an identifiable reason, so this function never changes a manual restriction.
+// When a recalculation keeps the same restriction type, its original dates are kept and only the
+// recorded point total is updated, so correcting a penalty never extends a suspension.
+function demerit_rules(int $points): array
+{
+    $twoSemesters = ['BORROWING_AND_BOOKING', '+12 months', 'Hardware borrowing and room booking revoked for two semesters.'];
+    return match (true) {
+        $points <= 0 => [],
+        $points < 20 => [['WARNING', null, 'Warning: monitor laboratory conduct.']],
+        $points < 50 => [['BORROWING', '+6 months', 'Hardware borrowing revoked for one semester.']],
+        $points < 80 => [$twoSemesters],
+        $points === 80 => [$twoSemesters, ['FACULTY_REVIEW', null,
+            'Faculty confirmation required before any further restriction. The two-semester suspension remains in force meanwhile.']],
+        default => [['ALL_LAB', null, 'All laboratory equipment and facility privileges revoked for the remaining study duration.']],
+    };
+}
+
 function sync_demerit_restriction(int $studentId): void
 {
     $points = (int) query("SELECT COALESCE(SUM(p.demerit_points), 0) FROM penalties p
         JOIN violations v USING (violation_id) WHERE v.user_id = ? AND p.status <> 'VOID'", [$studentId])->fetchColumn();
-    $rule = match (true) {
-        $points === 0 => null,
-        $points < 20 => ['WARNING', null, 'Warning: monitor laboratory conduct.'],
-        $points < 50 => ['BORROWING', date('Y-m-d', strtotime('+6 months')), 'Hardware borrowing revoked for one semester.'],
-        $points < 80 => ['BORROWING_AND_BOOKING', date('Y-m-d', strtotime('+12 months')), 'Hardware borrowing and room booking revoked for two semesters.'],
-        $points === 80 => ['FACULTY_REVIEW', null, 'Subject to faculty confirmation.'],
-        default => ['ALL_LAB', null, 'All laboratory equipment and facility privileges revoked for the remaining study duration.'],
-    };
+    $rules = [];
+    foreach (demerit_rules($points) as [$type, $length, $text]) {
+        $rules[$type] = [$length, 'Demerit point total: ' . $points . '. ' . $text];
+    }
     $active = query("SELECT * FROM restrictions WHERE user_id = ? AND status = 'ACTIVE'
         AND reason LIKE 'Demerit point total:%' FOR UPDATE", [$studentId])->fetchAll();
-    $reason = $rule ? 'Demerit point total: ' . $points . '. ' . $rule[2] : '';
     foreach ($active as $restriction) {
-        if ($rule && $restriction['restriction_type'] === $rule[0]
-            && $restriction['end_date'] === $rule[1] && $restriction['reason'] === $reason) {
-            return;
+        $type = $restriction['restriction_type'];
+        if (isset($rules[$type])) {
+            if ($restriction['reason'] !== $rules[$type][1]) {
+                query('UPDATE restrictions SET reason = ? WHERE restriction_id = ?', [$rules[$type][1], $restriction['restriction_id']]);
+            }
+            unset($rules[$type]);
+            continue;
         }
         query("UPDATE restrictions SET status = 'LIFTED' WHERE restriction_id = ?", [$restriction['restriction_id']]);
     }
-    if ($rule) {
+    foreach ($rules as $type => [$length, $reason]) {
         query('INSERT INTO restrictions (user_id, restriction_type, start_date, end_date, reason) VALUES (?,?,?,?,?)',
-            [$studentId, $rule[0], date('Y-m-d'), $rule[1], $reason]);
+            [$studentId, $type, date('Y-m-d'), $length ? date('Y-m-d', strtotime($length)) : null, $reason]);
     }
 }

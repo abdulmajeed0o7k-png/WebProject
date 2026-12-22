@@ -14,6 +14,7 @@ function icon(string $name, int $size = 20): string
         'calendar' => '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15h2m4 0h2m-8 3h2"/>',
         'flask' => '<path d="M9 3h6m-5 0v7l-6 9a1 1 0 0 0 .8 1.5h14.4A1 1 0 0 0 20 19l-6-9V3M7 15h10"/>',
         'box' => '<path d="m12 3 9 5v8l-9 5-9-5V8l9-5Zm-9 5 9 5 9-5m-9 5v8m-4.5-15.5 9 5"/>',
+        'swap' => '<path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4 4-4-4 4-4"/>',
         'shield' => '<path d="M12 22s7-3.5 7-10V5l-7-3-7 3v7c0 6.5 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>',
         'user' => '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1"/>',
         'users' => '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m1-15a3 3 0 0 1 0 6m5 9v-2a4 4 0 0 0-3-3.9"/>',
@@ -32,8 +33,55 @@ function icon(string $name, int $size = 20): string
         'help' => '<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.7 2.5c-1.1.8-1.7 1.1-1.7 2.5m0 3h.01"/>',
         'check' => '<path d="m5 12 4 4L19 6"/>',
         'alert' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/>',
+        'close' => '<path d="M6 6l12 12M18 6 6 18"/>',
+        'cpu' => '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4M10 10h4v4h-4z"/>',
+        'network' => '<rect x="3" y="4" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M11 7.5h.01M15 7.5h.01M12 11v4m-6 5v-3h12v3"/>',
+        'headset' => '<path d="M3 10a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-4l-2-2.5h-2L9 17H5a2 2 0 0 1-2-2v-5Z"/>',
     ];
     return '<svg aria-hidden="true" width="' . $size . '" height="' . $size . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' . $shapes[$name] . '</svg>';
+}
+
+// Catalogue photographs, matched to the equipment model name. Each one is a reusable, credited photograph
+// of that model, saved in public/assets/equipment (see CREDITS.md there). A model without a photograph,
+// or a photograph that fails to load, shows a category symbol instead.
+function equipment_photo(string $modelName, string $category): array
+{
+    $photos = [
+        'meta quest 3' => ['meta-quest-3.webp', 'Meta Quest 3 mixed-reality headset in white, seen from the front with its head strap',
+            'Photo: Kyu3a, CC BY-SA 4.0, via Wikimedia Commons'],
+        'esp32 devkit' => ['esp32-devkit.webp', 'ESP32 development board with its Wi-Fi module and USB port, mounted on a prototyping board',
+            'Photo: Edwiyanto, CC BY-SA 4.0, via Wikimedia Commons'],
+        'raspberry pi 5' => ['raspberry-pi-5.webp', 'Raspberry Pi 5 single-board computer with USB, Ethernet and HDMI ports',
+            'Photo: SparkFun Electronics, CC BY 2.0, via Wikimedia Commons'],
+        'cisco catalyst 2960' => ['cisco-catalyst-2960.webp', 'Front panel of a Cisco Catalyst 2960 Series switch with network cables connected',
+            'Photo: Johannes Weber (webernetz), CC BY 2.0, via Flickr'],
+    ];
+    $symbol = match (true) {
+        stripos($category, 'network') !== false => 'network',
+        stripos($category, 'vr') !== false || stripos($category, 'headset') !== false => 'headset',
+        stripos($category, 'computer') !== false || stripos($category, 'iot') !== false => 'cpu',
+        default => 'box',
+    };
+    $photo = $photos[strtolower(trim($modelName))] ?? null;
+    return [
+        'src' => $photo ? 'assets/equipment/' . $photo[0] : '',
+        'alt' => $photo[1] ?? '',
+        'credit' => $photo[2] ?? '',
+        'symbol' => $symbol,
+    ];
+}
+
+function equipment_picture(array $photo, string $modelName, bool $eager): void
+{
+    ?>
+    <figure class="equipment-photo<?= $photo['src'] === '' ? ' is-fallback' : '' ?>">
+        <?php if ($photo['src'] !== ''): ?>
+            <img src="<?= e($photo['src']) ?>" alt="<?= e($photo['alt']) ?>" width="800" height="600"
+                loading="<?= $eager ? 'eager' : 'lazy' ?>" decoding="async">
+        <?php endif ?>
+        <span class="photo-fallback" role="img" aria-label="<?= e('No photograph available for ' . $modelName) ?>"><?= icon($photo['symbol'], 40) ?><span>Photo unavailable</span></span>
+    </figure>
+    <?php
 }
 
 function csrf_field(): void
@@ -63,7 +111,8 @@ function badge(string $status, ?string $text = null): string
         'ACTIVE', 'APPROVED', 'AVAILABLE', 'SERVICEABLE', 'PAID', 'COMPLETED' => 'green',
         'PENDING', 'WARNING', 'MAINTENANCE', 'OPEN', 'ISSUED' => 'amber',
         'REJECTED', 'MISSING', 'REVOKED', 'OVERDUE', 'BORROWING', 'BORROWING_AND_BOOKING', 'ALL_LAB' => 'red',
-        'CONFIRMED', 'CHECKED_IN' => 'blue',
+        'CONFIRMED', 'CHECKED_IN', 'PENALIZED' => 'blue',
+        'VOID' => 'red',
         default => 'neutral',
     };
     return '<span class="badge badge-' . $class . '">' . e($text ?? label($status)) . '</span>';
@@ -87,7 +136,7 @@ function initials(string $name): string
 
 function empty_state(string $message): void
 {
-    echo '<p class="empty">' . e($message) . '</p>';
+    echo '<p class="empty">' . icon('list', 20) . '<span>' . e($message) . '</span></p>';
 }
 
 function password_field(string $name, string $label, string $autocomplete, string $placeholder = ''): void
@@ -107,10 +156,12 @@ function password_field(string $name, string $label, string $autocomplete, strin
 
 function page_heading(string $title, string $subtitle, ?string $link = null, ?string $action = null): void
 {
+    // Create actions lead the page; links to other pages stay visually secondary.
+    $class = preg_match('/[?&](?:action|view)=new/', (string) $link) ? 'button' : 'button button-secondary';
     ?>
     <div class="page-heading">
         <div><h1><?= e($title) ?></h1><p><?= e($subtitle) ?></p></div>
-        <?php if ($link !== null): ?><a class="button" href="<?= e($link) ?>"><?= e($action) ?></a><?php endif ?>
+        <?php if ($link !== null): ?><a class="<?= e($class) ?>" href="<?= e($link) ?>"><?= e($action) ?></a><?php endif ?>
     </div>
     <?php
 }
