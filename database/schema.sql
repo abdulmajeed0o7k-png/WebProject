@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS violations (
 
 CREATE TABLE IF NOT EXISTS penalties (
     penalty_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    violation_id INT UNSIGNED NOT NULL UNIQUE,
+    violation_id INT UNSIGNED NOT NULL,
     issued_by INT UNSIGNED NOT NULL,
     issued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fine_amount DECIMAL(10,2) NOT NULL,
@@ -192,6 +192,10 @@ CREATE TABLE IF NOT EXISTS penalties (
     paid_at DATETIME,
     void_reason TEXT,
     voided_at DATETIME,
+    -- One ISSUED or PAID penalty per incident; voided penalties stay as history (see migration 002).
+    active_violation_id INT UNSIGNED AS (IF(status <> 'VOID', violation_id, NULL)) STORED,
+    UNIQUE INDEX uq_penalty_active_violation (active_violation_id),
+    INDEX idx_penalty_violation (violation_id),
     CONSTRAINT fk_penalty_violation FOREIGN KEY (violation_id) REFERENCES violations (violation_id),
     CONSTRAINT fk_penalty_issuer FOREIGN KEY (issued_by) REFERENCES users (user_id),
     INDEX idx_penalty_issued (issued_at),

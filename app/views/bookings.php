@@ -44,7 +44,7 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
             <td><strong><?= e($row['space_name']) ?></strong><small><?= e($row['lab_name']) ?></small><?= $ref ? '<small>' . e($row['purpose']) . '</small>' : '' ?></td>
             <?php if ($admin): ?><td><?= e($row['full_name']) ?></td><?php endif ?>
             <td><?= e(date_label($row['start_at'])) ?><small>Ends <?= e(date_label($row['end_at'])) ?></small></td>
-            <td><a class="text-link" href="<?= e(page_url('bookings', ['reference' => $row['qr_reference']])) ?>"><?= e($row['qr_reference']) ?></a></td>
+            <td><a class="text-link ref" href="<?= e(page_url('bookings', ['reference' => $row['qr_reference']])) ?>"><?= e($row['qr_reference']) ?></a></td>
             <td><?= badge($row['status']) ?>
                 <?php if ($row['cancellation_reason']): ?><small><?= e($row['cancellation_reason']) ?></small><?php endif ?></td>
             <td>
@@ -52,13 +52,13 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
                     <div class="table-actions"><a class="text-link" href="<?= e(page_url('spaces', ['edit' => $row['booking_id']])) ?>">Edit</a>
                         <form method="post" action="<?= e(page_url('bookings')) ?>">
                             <?php csrf_field() ?><input type="hidden" name="booking_id" value="<?= e($row['booking_id']) ?>">
-                            <button type="submit" name="action" value="cancel" class="text-button">Cancel</button>
+                            <button type="submit" name="action" value="cancel" class="text-button text-danger">Cancel</button>
                         </form></div>
                 <?php elseif (!$admin && ($row['status'] === 'CHECKED_IN' || ($row['status'] === 'CONFIRMED' && $row['start_at'] <= $now && $row['end_at'] > $now))): ?>
                     <form method="post" action="<?= e(page_url('bookings')) ?>"><?php csrf_field() ?>
                         <input type="hidden" name="booking_id" value="<?= e($row['booking_id']) ?>">
                         <button type="submit" name="action" value="<?= $row['status'] === 'CHECKED_IN' ? 'check_out' : 'check_in' ?>"
-                            class="text-button"><?= $row['status'] === 'CHECKED_IN' ? 'Check out' : 'Check in' ?></button>
+                            class="button button-small"><?= $row['status'] === 'CHECKED_IN' ? 'Check out' : 'Check in' ?></button>
                     </form>
                 <?php elseif ($row['check_in_at']): ?>
                     <?= e(date_label($row['check_in_at'])) ?><small>Check-out <?= e(date_label($row['check_out_at'])) ?></small>

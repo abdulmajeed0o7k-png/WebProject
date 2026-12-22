@@ -29,7 +29,7 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
 <?php foreach ($requests as $id => $items): $request = $items[0]; ?>
     <section class="panel loan-card">
         <div class="loan-header">
-            <div><h2><a class="text-link" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>"><?= e($request['qr_reference']) ?></a></h2>
+            <div><h2><a class="text-link ref" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>"><?= e($request['qr_reference']) ?></a></h2>
                 <p><?= e($request['purpose']) ?><?= $staff ? ' · ' . e($request['full_name']) . ' (' . e($request['university_id']) . ')' : '' ?></p></div>
             <?= badge($request['status']) ?>
         </div>
@@ -41,7 +41,7 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
         <div class="table-wrap"><table>
             <thead><tr><th scope="col">Unit</th><th scope="col">Pickup</th><th scope="col">Return deadline</th><th scope="col">Returned</th><th scope="col">Condition</th></tr></thead>
             <tbody><?php foreach ($items as $item): ?>
-                <tr><td><strong><?= e($item['model_name']) ?></strong><small><?= e($item['asset_tag']) ?></small></td>
+                <tr><td><strong><?= e($item['model_name']) ?></strong><small class="ref"><?= e($item['asset_tag']) ?></small></td>
                     <td><?= e(date_label($item['pickup_at'])) ?></td>
                     <td><?= e(date_label($item['expected_return_at'] ?: $request['requested_end_at'])) ?>
                         <?php if ($item['pickup_at'] && !$item['return_condition'] && $item['expected_return_at'] < date('Y-m-d H:i:s')): ?>

@@ -17,7 +17,8 @@ function penalty_document_pdf(array $penalty): string
     $voided = $penalty['status'] === 'VOID';
     $hasPayment = $penalty['paid_at'] !== null;
     $balance = $voided ? 0.0 : max(0.0, round((float) $penalty['fine_amount'] - (float) $penalty['paid_amount'], 2));
-    $logo = 'data:image/svg+xml;base64,' . base64_encode(str_replace('currentColor', '#f4e4b5', icon('logo', 32)));
+    // The official UMPSA emblem, as a JPEG on white because this PHP build has no GD for transparent PNGs.
+    $logo = 'data:image/jpeg;base64,' . base64_encode((string) file_get_contents(dirname(__DIR__, 2) . '/public/assets/brand/umpsa-emblem-print.jpg'));
 
     ob_start();
     try {
@@ -35,14 +36,35 @@ function penalty_document_pdf(array $penalty): string
         'isJavascriptEnabled' => false,
         'isFontSubsettingEnabled' => true,
     ]);
-    $pdf = new Dompdf($options);
-    $pdf->loadHtml($html, 'UTF-8');
-    $pdf->setPaper('A5', 'portrait');
-    $pdf->render();
+    // An 80 mm till-roll receipt. The first pass lays it out on the tallest page a PDF allows and measures the content;
+    // the second pass trims the page to that height. Content that still does not fit continues on numbered pages.
+    $width = 80 / 25.4 * 72;
+    $tallest = 14400.0;
+    $bottom = 0.0;
+    $render = function (float $height) use ($html, $options, $width, &$bottom): Dompdf {
+        $pdf = new Dompdf($options);
+        $pdf->loadHtml($html, 'UTF-8');
+        $pdf->setPaper([0, 0, $width, $height]);
+        $pdf->setCallbacks([['event' => 'end_frame', 'f' => function ($frame) use (&$bottom): void {
+            if ($frame->get_node()->nodeName === 'body') {
+                $bottom = max($bottom, (float) $frame->get_position('y') + $frame->get_margin_height());
+            }
+        }]]);
+        $pdf->render();
+        return $pdf;
+    };
+    $pdf = $render($tallest);
+    // If the measurement is unavailable, use an A4-length roll rather than the tallest page.
+    $height = $bottom > 0 ? ceil($bottom + 5 / 25.4 * 72) : 842.0;
+    if ($height < $tallest) {
+        $pdf = $render($height);
+    }
     $pdf->addInfo('Title', $documentTitle . ' - MyFKLab');
     $canvas = $pdf->getCanvas();
-    $canvas->page_text($canvas->get_width() - 62, $canvas->get_height() - 30, '{PAGE_NUM} / {PAGE_COUNT}',
-        $pdf->getFontMetrics()->getFont('DejaVu Sans', 'normal'), 7, [0.26, 0.36, 0.39]);
+    if ($canvas->get_page_count() > 1) {
+        $canvas->page_text($canvas->get_width() - 34, $canvas->get_height() - 12, '{PAGE_NUM} / {PAGE_COUNT}',
+            $pdf->getFontMetrics()->getFont('DejaVu Sans', 'normal'), 6, [0.24, 0.34, 0.38]);
+    }
     return $pdf->output();
 }
 

@@ -21,7 +21,7 @@ page_heading('Equipment details', 'Enter an equipment reference to see the unit,
     <div class="detail-grid">
         <section class="panel panel-padding">
             <div class="panel-heading"><span class="tile-icon tile-blue"><?= icon('box', 22) ?></span>
-                <div><h2><?= e($unit['model_name']) ?></h2><p><?= e($unit['category']) ?> · <?= e($unit['asset_tag']) ?></p></div></div>
+                <div><h2><?= e($unit['model_name']) ?></h2><p><?= e($unit['category']) ?> · <span class="ref"><?= e($unit['asset_tag']) ?></span></p></div></div>
             <dl class="record-meta">
                 <div><dt>Specifications</dt><dd><?= e($unit['specifications']) ?></dd></div>
                 <div><dt>Manufacturer</dt><dd><?= e($unit['manufacturer'] ?: '—') ?></dd></div>

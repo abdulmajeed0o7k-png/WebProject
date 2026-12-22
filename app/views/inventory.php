@@ -77,7 +77,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
             <section class="panel panel-padding">
                 <h2><?= e($unit['model_name']) ?></h2>
                 <dl class="record-meta">
-                    <div><dt>Asset tag</dt><dd><?= e($unit['asset_tag']) ?></dd></div>
+                    <div><dt>Asset tag</dt><dd><span class="ref"><?= e($unit['asset_tag']) ?></span></dd></div>
                     <div><dt>Serial number</dt><dd><?= e($unit['serial_number'] ?: '—') ?></dd></div>
                     <div><dt>Category</dt><dd><?= e($unit['category']) ?></dd></div>
                     <div><dt>Specifications</dt><dd><?= e($unit['specifications']) ?></dd></div>
@@ -234,7 +234,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
             <?php if ($units): ?><table>
                 <thead><tr><th scope="col">Asset tag</th><th scope="col">Model</th><th scope="col">Home laboratory</th><th scope="col">Owner</th><th scope="col">Service</th><th scope="col">Approval</th><th scope="col">Record</th></tr></thead>
                 <tbody><?php foreach ($units as $row): ?><tr>
-                    <td><strong><?= e($row['asset_tag']) ?></strong><small><?= e($row['qr_reference'] ?? 'No QR tag yet') ?></small></td>
+                    <td><strong class="ref"><?= e($row['asset_tag']) ?></strong><small<?= $row['qr_reference'] ? ' class="ref"' : '' ?>><?= e($row['qr_reference'] ?? 'No QR tag yet') ?></small></td>
                     <td><?= e($row['model_name']) ?><small><?= e($row['category']) ?></small></td><td><?= e($row['lab_name']) ?></td>
                     <td><?= e($row['owner']) ?></td><td><?= badge($row['service_status']) ?></td><td><?= badge($row['approval_status']) ?></td>
                     <td><a class="text-link" href="<?= e(page_url('inventory', ['unit' => $row['equipment_id']])) ?>"><?= $manage && $row['approval_status'] === 'PENDING' ? 'Review' : 'View' ?></a></td>
