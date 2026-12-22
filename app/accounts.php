@@ -99,3 +99,66 @@ function update_account(array $actor, int $id): void
     set_flash('Account changes saved.');
     redirect('accounts');
 }
+
+// Records that tie an account to laboratory history. Any of them means the account must be deactivated, not deleted.
+// The account's own registration entry in the audit log is not history of its activity, so it does not count.
+function account_dependencies(int $id): array
+{
+    $counts = query("SELECT
+        (SELECT COUNT(*) FROM lab_bookings WHERE user_id = ?) AS bookings,
+        (SELECT COUNT(*) FROM borrowings WHERE student_id = ?) AS borrowings,
+        (SELECT COUNT(*) FROM borrowing_clearances WHERE student_id = ? OR reviewed_by = ?) AS clearances,
+        (SELECT COUNT(*) FROM violations WHERE user_id = ?) AS incidents,
+        (SELECT COUNT(*) FROM penalties WHERE issued_by = ?) AS penalties,
+        (SELECT COUNT(*) FROM restrictions WHERE user_id = ?) AS restrictions,
+        (SELECT COUNT(*) FROM audit_logs WHERE user_id = ?
+            AND NOT (table_name = 'users' AND record_id = ? AND action = 'CREATE_ACCOUNT')) AS activity",
+        array_fill(0, 9, $id))->fetch();
+    $labels = ['bookings' => 'lab bookings', 'borrowings' => 'borrowing records', 'clearances' => 'clearance records',
+        'incidents' => 'incident records', 'penalties' => 'issued penalties', 'restrictions' => 'restrictions',
+        'activity' => 'audit log entries'];
+    $found = [];
+    foreach ($labels as $key => $name) {
+        if ((int) $counts[$key] > 0) {
+            $found[] = $name . ' (' . $counts[$key] . ')';
+        }
+    }
+    return $found;
+}
+
+function delete_account(array $actor, int $id): void
+{
+    if ($id === (int) $actor['user_id']) {
+        throw new FormError('You cannot delete your own account.');
+    }
+    try {
+        transaction(function () use ($actor, $id): void {
+            $admins = query("SELECT user_id FROM users WHERE role = 'SYSTEM_ADMIN' AND account_status = 'ACTIVE'
+                ORDER BY user_id FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array((int) $actor['user_id'], array_map('intval', $admins), true)) {
+                throw new HttpError('Your System Administrator access changed. Sign in again to continue.', 403);
+            }
+            $account = query('SELECT university_id, full_name, role, account_status FROM users WHERE user_id = ? FOR UPDATE', [$id])->fetch();
+            if (!$account) {
+                throw new HttpError('This account could not be found.', 404);
+            }
+            $dependencies = account_dependencies($id);
+            if ($dependencies) {
+                throw new FormError('This account has ' . implode(', ', $dependencies) . '. Deactivate it instead.');
+            }
+            audit((int) $actor['user_id'], 'users', $id, 'DELETE_ACCOUNT', sprintf('Deleted account %s (%s, %s, status %s). It had no related records.',
+                $account['university_id'], $account['full_name'], ROLES[$account['role']], $account['account_status']));
+            // A self-registration entry names the account as its actor; keep the entry and clear only that link.
+            query("UPDATE audit_logs SET user_id = NULL WHERE user_id = ? AND table_name = 'users' AND record_id = ? AND action = 'CREATE_ACCOUNT'", [$id, $id]);
+            query('DELETE FROM users WHERE user_id = ?', [$id]);
+        });
+    } catch (PDOException $error) {
+        // A related record created at the same moment: the foreign keys refuse the deletion.
+        if (($error->errorInfo[1] ?? null) === 1451) {
+            throw new FormError('This account now has related records. Deactivate it instead.');
+        }
+        throw $error;
+    }
+    set_flash('The account was permanently deleted. The deletion is recorded in the audit log.');
+    redirect('accounts');
+}

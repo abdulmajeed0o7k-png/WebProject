@@ -93,8 +93,11 @@ try {
                 'register' => create_account(null),
                 'logout' => logout(),
                 'profile' => update_profile($user),
-                'accounts' => input('action') === 'create' ? create_account($user)
-                    : update_account($user, (int) input('id', $_GET)),
+                'accounts' => match (input('action')) {
+                    'create' => create_account($user),
+                    'delete' => delete_account($user, (int) input('id', $_GET)),
+                    default => update_account($user, (int) input('id', $_GET)),
+                },
                 'spaces' => (function () use ($user): void {
                     require_role($user, BOOKERS);
                     save_booking($user);
