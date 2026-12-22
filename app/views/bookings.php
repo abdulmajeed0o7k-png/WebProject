@@ -60,6 +60,16 @@ page_heading($admin ? 'Laboratory reservations' : 'My bookings',
                         <button type="submit" name="action" value="<?= $row['status'] === 'CHECKED_IN' ? 'check_out' : 'check_in' ?>"
                             class="button button-small"><?= $row['status'] === 'CHECKED_IN' ? 'Check out' : 'Check in' ?></button>
                     </form>
+                <?php elseif (!$admin && can_delete_cancelled_booking($row)): ?>
+                    <details>
+                        <summary>Delete cancelled booking</summary>
+                        <form method="post" action="<?= e(page_url('bookings', $ref ? ['reference' => $ref] : [])) ?>" class="stack-form">
+                            <?php csrf_field() ?><input type="hidden" name="booking_id" value="<?= e($row['booking_id']) ?>">
+                            <label class="checkbox-label"><input type="checkbox" name="confirm_delete" value="1" required>
+                                Permanently delete this booking</label>
+                            <div><button type="submit" name="action" value="delete_cancelled" class="button button-danger">Delete permanently</button></div>
+                        </form>
+                    </details>
                 <?php elseif ($row['check_in_at']): ?>
                     <?= e(date_label($row['check_in_at'])) ?><small>Check-out <?= e(date_label($row['check_out_at'])) ?></small>
                 <?php else: ?>—<?php endif ?>

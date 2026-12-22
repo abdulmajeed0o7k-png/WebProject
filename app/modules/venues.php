@@ -8,14 +8,19 @@ function manage_venues(array $admin): void
 {
     require_role($admin, ['LAB_ADMIN']);
     $action = choice('action', ['create_lab', 'update_lab', 'archive_lab', 'delete_lab', 'create_room', 'create_workstation',
-        'update_space', 'archive_space', 'delete_space', 'save_closure', 'cancel_closure']);
+        'update_space', 'archive_space', 'delete_space', 'save_closure', 'cancel_closure', 'delete_closure']);
+    $needsId = $action !== 'create_lab' && ($action !== 'save_closure' || array_key_exists('id', $_POST));
+    $id = $needsId ? filter_var(input('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : 0;
+    if ($id === false) {
+        throw new FormError('Select a valid laboratory, space or closure.');
+    }
     try {
-        [$message, $target] = transaction(function () use ($admin, $action): array {
+        [$message, $target] = transaction(function () use ($admin, $action, $id): array {
             locked_user($admin);
             return match (true) {
-                str_ends_with($action, '_lab') => lab_action($admin, $action, (int) input('id')),
-                str_ends_with($action, '_closure') => closure_action($admin, $action, (int) input('id')),
-                default => space_action($admin, $action, (int) input('id')),
+                str_ends_with($action, '_lab') => lab_action($admin, $action, $id),
+                str_ends_with($action, '_closure') => closure_action($admin, $action, $id),
+                default => space_action($admin, $action, $id),
             };
         });
     } catch (PDOException $error) {
@@ -196,6 +201,39 @@ function closure_preview(?array $rows = null): array
     return $preview;
 }
 
+function can_delete_cancelled_closure(array $closure): bool
+{
+    if ($closure['status'] !== 'CANCELLED') {
+        return false;
+    }
+
+    $id = (int) $closure['closure_id'];
+    $history = query("SELECT action, description, created_at FROM audit_logs
+        WHERE table_name = 'lab_closures' AND record_id = ? ORDER BY audit_id", [$id])->fetchAll();
+    $cancellation = array_pop($history);
+    if (($cancellation['action'] ?? '') !== 'CANCEL_CLOSURE' || !$history) {
+        return false;
+    }
+
+    // Each saved period must have been replaced or cancelled before it began and affected zero bookings.
+    $timestamp = '(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})';
+    $period = null;
+    foreach ($history as $index => $event) {
+        if ($event['action'] !== ($index === 0 ? 'CREATE_CLOSURE' : 'UPDATE_CLOSURE')
+            || ($period && $event['created_at'] >= $period[0])
+            || !str_ends_with($event['description'], '. 0 booking(s) cancelled.')
+            || preg_match_all("/ $timestamp to $timestamp: /", $event['description'], $matches, PREG_SET_ORDER) !== 1) {
+            return false;
+        }
+        $period = [$matches[0][1], $matches[0][2]];
+    }
+
+    return $period === [$closure['start_at'], $closure['end_at']]
+        && $cancellation['created_at'] < $closure['start_at']
+        && !query("SELECT 1 FROM audit_logs WHERE table_name = 'lab_bookings' AND action = 'CANCEL_FOR_CLOSURE'
+            AND description = ? LIMIT 1", ["Cancelled for closure $id."])->fetchColumn();
+}
+
 function closure_action(array $admin, string $action, int $id): array
 {
     $actor = (int) $admin['user_id'];
@@ -205,6 +243,17 @@ function closure_action(array $admin, string $action, int $id): array
         if (!$closure) {
             throw new HttpError('This closure could not be found.', 404);
         }
+    }
+    if ($action === 'delete_closure') {
+        if (input('confirm_delete') !== '1') {
+            throw new FormError('Confirm that you want to permanently delete this closure.');
+        }
+        if (!$closure || !can_delete_cancelled_closure($closure)) {
+            throw new FormError('Only cancelled closures with audit history showing they never began or affected bookings can be deleted.');
+        }
+        query("DELETE FROM lab_closures WHERE closure_id = ? AND status = 'CANCELLED'", [$id]);
+        audit($actor, 'lab_closures', $id, 'DELETE_CLOSURE', 'Permanently deleted unused closure: ' . $closure['reason']);
+        return ['Cancelled closure permanently deleted.', ['view' => 'closures']];
     }
     if ($action === 'cancel_closure') {
         if (!$closure || $closure['status'] !== 'ACTIVE' || $closure['end_at'] <= date('Y-m-d H:i:s')) {
@@ -219,20 +268,28 @@ function closure_action(array $admin, string $action, int $id): array
     }
     $interval = resource_interval($_POST);
     $reason = field('reason', 'Closure reason', 255);
-    $space = query("SELECT s.space_id, s.parent_room_id, s.space_type, s.space_name, l.lab_name FROM lab_spaces s
-        JOIN labs l USING (lab_id) WHERE s.space_id = ? AND s.status = 'ACTIVE' AND l.status = 'ACTIVE'", [(int) input('space_id')])->fetch();
+    $spaceId = filter_var(input('space_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $roomId = $spaceId === false ? false : query('SELECT COALESCE(parent_room_id, space_id) FROM lab_spaces WHERE space_id = ?', [$spaceId])->fetchColumn();
+    if ($roomId === false) {
+        throw new FormError('Choose an active room or workstation.');
+    }
+    // Use the same room lock as booking writers, then recheck the space, room and lab under lock.
+    query('SELECT space_id FROM lab_spaces WHERE space_id = ? FOR UPDATE', [$roomId])->fetchColumn();
+    $space = query("SELECT s.space_id, s.parent_room_id, s.space_type, s.space_name FROM lab_spaces s
+        JOIN labs l ON l.lab_id = s.lab_id JOIN lab_spaces room ON room.space_id = COALESCE(s.parent_room_id, s.space_id)
+        WHERE s.space_id = ? AND room.space_id = ? AND room.space_type = 'ROOM'
+        AND s.status = 'ACTIVE' AND room.status = 'ACTIVE' AND l.status = 'ACTIVE' FOR UPDATE", [$spaceId, $roomId])->fetch();
     if (!$space) {
         throw new FormError('Choose an active room or workstation.');
     }
-    // Lock the room row used by booking writers so no booking can slip in while the closure is saved.
-    query('SELECT space_id FROM lab_spaces WHERE space_id = ? FOR UPDATE', [$space['parent_room_id'] ?? $space['space_id']]);
     $conflicts = closure_conflicts($space, $interval);
     if (in_array('CHECKED_IN', array_column($conflicts, 'status'), true)) {
         throw new FormError('Someone is checked in to this space during the closure. End that session before closing the space.');
     }
     $ids = array_map('intval', array_column($conflicts, 'booking_id'));
     $confirmed = array_map('intval', array_filter(explode(',', input('confirm_ids')), 'ctype_digit'));
-    sort($confirmed);
+    sort($ids, SORT_NUMERIC);
+    sort($confirmed, SORT_NUMERIC);
     if ($ids && $ids !== $confirmed) {
         closure_preview($conflicts);
         throw new FormError(count($ids) . ' booking(s) overlap this closure. Review them below and confirm to cancel them with the closure.');

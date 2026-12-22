@@ -90,6 +90,18 @@ $tabs = function (string $current): void { ?>
                 <section class="panel panel-padding"><h2>Cancel closure</h2>
                     <p>The space becomes bookable again. Bookings already cancelled for this closure stay cancelled.</p>
                     <?php $reasonForm('cancel_closure', $closureId, 'Cancel closure', 'Reason for cancelling', page_url('venues', ['closure' => $closureId])); ?></section>
+            <?php elseif ($closure && $closure['status'] === 'CANCELLED'): ?>
+                <section class="panel panel-padding"><h2>Delete cancelled closure</h2>
+                    <?php if (can_delete_cancelled_closure($closure)): ?>
+                        <form method="post" action="<?= e($target) ?>" class="stack-form">
+                            <?php csrf_field() ?><input type="hidden" name="action" value="delete_closure"><input type="hidden" name="id" value="<?= e($closureId) ?>">
+                            <label class="checkbox-label"><input type="checkbox" name="confirm_delete" value="1" required> Permanently delete this closure</label>
+                            <div><button type="submit" class="button button-danger">Delete permanently</button></div>
+                        </form>
+                    <?php else: ?>
+                        <p class="form-hint">Only cancelled closures with audit history showing they never began or affected bookings can be deleted.</p>
+                    <?php endif ?>
+                </section>
             <?php endif ?>
         </div>
         <?php if ($conflicts): ?>

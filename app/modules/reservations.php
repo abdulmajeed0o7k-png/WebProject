@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+const BOOKING_OWNER_CANCEL_NOTE = 'Cancelled by the account holder';
+
 function reservation_rows(array $user, bool $upcoming = false): array
 {
     $params = [];
@@ -70,8 +72,13 @@ function save_booking(array $user): void
 {
     $slot = resource_interval($_POST);
     $purpose = field('purpose', 'Purpose', 255);
-    $spaceId = (int) input('space_id');
-    $editId = (int) input('booking_id');
+    $spaceId = filter_var(input('space_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $editId = array_key_exists('booking_id', $_POST)
+        ? filter_var(input('booking_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+        : 0;
+    if ($spaceId === false || $editId === false) {
+        throw new FormError('Select a valid space and booking.');
+    }
     transaction(function () use ($user, $slot, $purpose, $spaceId, $editId): void {
         locked_user($user);
         $space = query('SELECT space_id, parent_room_id, space_type FROM lab_spaces WHERE space_id = ?', [$spaceId])->fetch();
@@ -108,10 +115,22 @@ function save_booking(array $user): void
 
 function update_booking_session(array $user): void
 {
-    $id = (int) input('booking_id');
-    $action = choice('action', ['cancel', 'check_in', 'check_out']);
+    $id = filter_var(input('booking_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) {
+        throw new FormError('Select a valid booking.');
+    }
+    $action = choice('action', ['cancel', 'check_in', 'check_out', 'delete_cancelled']);
+    if ($action === 'delete_cancelled') {
+        if (input('confirm_delete') !== '1') {
+            throw new FormError('Confirm that you want to permanently delete this reservation.');
+        }
+        delete_cancelled_booking($user, $id);
+        set_flash('Cancelled reservation permanently deleted.');
+        redirect('bookings');
+    }
+
     $change = match ($action) {
-        'cancel' => ["status = 'CANCELLED', cancellation_reason = 'Cancelled by the account holder'",
+        'cancel' => ["status = 'CANCELLED', cancellation_reason = '" . BOOKING_OWNER_CANCEL_NOTE . "'",
             "status = 'CONFIRMED' AND start_at > NOW()", 'Reservation cancelled.'],
         'check_in' => ["status = 'CHECKED_IN', check_in_at = NOW()",
             "status = 'CONFIRMED' AND NOW() >= start_at AND NOW() < end_at", 'You are checked in.'],
@@ -145,4 +164,29 @@ function update_booking_session(array $user): void
     });
     set_flash($change[2]);
     redirect('bookings');
+}
+
+function can_delete_cancelled_booking(array $booking): bool
+{
+    return $booking['status'] === 'CANCELLED'
+        && $booking['cancellation_reason'] === BOOKING_OWNER_CANCEL_NOTE
+        && $booking['check_in_at'] === null
+        && $booking['check_out_at'] === null;
+}
+
+function delete_cancelled_booking(array $user, int $bookingId): void
+{
+    require_role($user, BOOKERS);
+    transaction(function () use ($user, $bookingId): void {
+        locked_user($user);
+        $booking = query('SELECT status, cancellation_reason, check_in_at, check_out_at, qr_reference
+            FROM lab_bookings WHERE booking_id = ? AND user_id = ? FOR UPDATE', [$bookingId, $user['user_id']])->fetch();
+        if (!$booking || !can_delete_cancelled_booking($booking)) {
+            throw new FormError('You can permanently delete only a reservation you cancelled before check-in.');
+        }
+
+        query('DELETE FROM lab_bookings WHERE booking_id = ? AND user_id = ?', [$bookingId, $user['user_id']]);
+        audit((int) $user['user_id'], 'lab_bookings', $bookingId, 'DELETE_BOOKING',
+            'Permanently deleted cancelled reservation ' . $booking['qr_reference'] . '.');
+    });
 }
