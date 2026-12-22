@@ -47,7 +47,8 @@ $penaltyTable = function (array $rows, bool $withActions) use ($student, $refere
                 <?php if (!$student): ?><td><?= e($row['full_name']) ?><small><?= e($row['university_id']) ?></small></td><?php endif ?>
                 <td><strong><?= e(label($row['violation_type'])) ?></strong><small><?= e($row['description']) ?></small></td>
                 <td class="nowrap"><?= e(money($row['fine_amount'])) ?></td><td><?= e($row['demerit_points']) ?></td>
-                <td class="nowrap"><?= e(date_label($row['due_date'], 'd M Y')) ?></td><td><?= badge($row['status']) ?></td>
+                <td class="nowrap"><?= e(date_label($row['due_date'], 'd M Y')) ?></td><td><?= badge($row['status']) ?>
+                    <?php if ($row['status'] === 'VOID' && $row['paid_at'] !== null): ?><small>Payment kept: <?= e(money($row['paid_amount'])) ?></small><?php endif ?></td>
                 <?php if ($withActions): ?><td><div class="row-actions">
                     <?php if ($row['status'] === 'ISSUED'): ?>
                         <button type="button" class="button button-small" data-dialog="record_payment-<?= e($id) ?>">Record payment</button>
@@ -75,8 +76,13 @@ $penaltyTable = function (array $rows, bool $withActions) use ($student, $refere
                         <?php csrf_field() ?><input type="hidden" name="action" value="void_penalty"><input type="hidden" name="id" value="<?= e($row['penalty_id']) ?>">
                         <label for="void-<?= e($row['penalty_id']) ?>">Reason for voiding</label>
                         <input id="void-<?= e($row['penalty_id']) ?>" name="void_reason" maxlength="1000" required>
+                        <?php if ($row['status'] === 'PAID'): ?>
+                            <p class="notice notice-info"><?= icon('alert', 18) ?><span>This penalty is paid. The verified payment
+                                (<span class="ref"><?= e($row['payment_receipt']) ?></span>, <?= e(money($row['paid_amount'])) ?>) stays on record and in verified payments;
+                                any refund is handled outside MyFKLab.</span></p>
+                        <?php endif ?>
                         <p class="field-help">The record is kept as history, its demerit points are removed and restrictions are recalculated.
-                            The incident reopens under Review and issue, so a corrected penalty can be issued.</p>
+                            The incident reopens under Review and Issue, so a corrected penalty can be issued.</p>
                         <div class="dialog-actions"><button type="submit" class="button button-danger">Void penalty</button></div>
                     </form>
                 <?php }); ?>
@@ -247,23 +253,75 @@ $penaltyTable = function (array $rows, bool $withActions) use ($student, $refere
 
     <?php else: ?>
         <?php
-        // Reports: totals from penalty_totals() (COUNT/SUM over non-void penalties), violations by type
-        // (single table) and fines by violation type (penalties joined with violations).
-        $byType = query('SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC')->fetchAll(PDO::FETCH_KEY_PAIR);
-        $finesByType = query("SELECT v.violation_type, SUM(p.fine_amount) AS fines FROM penalties p
-            JOIN violations v USING (violation_id) WHERE p.status <> 'VOID' GROUP BY v.violation_type ORDER BY fines DESC")->fetchAll(PDO::FETCH_KEY_PAIR);
+        // Reporting period (UC09): optional From/To dates; with neither, every record is reported.
+        // Fines and balances follow the issue date, payments the payment date and incidents the occurrence date.
+        $from = input('from', $_GET);
+        $to = input('to', $_GET);
+        $valid = fn (string $day): bool => ($parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $day)) && $parsed->format('Y-m-d') === $day;
+        $rangeError = '';
+        if (($from !== '' && !$valid($from)) || ($to !== '' && !$valid($to)) || ($from !== '' && $to !== '' && $from > $to)) {
+            $rangeError = 'Choose a valid reporting period: the From date must be on or before the To date.';
+            $from = $to = '';
+        }
+        $within = function (string $column) use ($from, $to): array {
+            $sql = [];
+            $params = [];
+            if ($from !== '') {
+                $sql[] = "$column >= ?";
+                $params[] = $from;
+            }
+            if ($to !== '') {
+                $sql[] = "$column < ?";
+                $params[] = date('Y-m-d', strtotime($to . ' +1 day'));
+            }
+            return [$sql ? implode(' AND ', $sql) : '1 = 1', $params];
+        };
+        [$issued, $issuedParams] = $within('issued_at');
+        [$paid, $paidParams] = $within('paid_at');
+        [$occurred, $occurredParams] = $within('occurred_at');
+        // Totals (single table, conditional SUM). A verified payment counts even if its penalty was voided later.
+        $report = query("SELECT
+            COALESCE(SUM(CASE WHEN status <> 'VOID' AND $issued THEN fine_amount END), 0) AS fines,
+            COALESCE(SUM(CASE WHEN status <> 'VOID' AND $issued THEN fine_amount - paid_amount END), 0) AS balance,
+            COALESCE(SUM(CASE WHEN paid_at IS NOT NULL AND $paid THEN paid_amount END), 0) AS paid,
+            COALESCE(SUM(CASE WHEN status = 'VOID' AND paid_at IS NOT NULL AND $paid THEN paid_amount END), 0) AS void_paid
+            FROM penalties", [...$issuedParams, ...$issuedParams, ...$paidParams, ...$paidParams])->fetch();
+        $byType = query("SELECT violation_type, COUNT(*) AS total FROM violations WHERE $occurred
+            GROUP BY violation_type ORDER BY total DESC", $occurredParams)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $finesByType = query("SELECT v.violation_type, SUM(p.fine_amount) AS fines FROM penalties p JOIN violations v USING (violation_id)
+            WHERE p.status <> 'VOID' AND " . str_replace('issued_at', 'p.issued_at', $issued) . ' GROUP BY v.violation_type ORDER BY fines DESC', $issuedParams)
+            ->fetchAll(PDO::FETCH_KEY_PAIR);
+        $monthly = query("SELECT DATE_FORMAT(issued_at, '%Y-%m') AS month, SUM(fine_amount) AS fines FROM penalties
+            WHERE status <> 'VOID' AND $issued GROUP BY month ORDER BY month", $issuedParams)->fetchAll(PDO::FETCH_KEY_PAIR);
+        $monthly = array_combine(array_map(fn (string $month): string => date_label($month . '-01', 'M Y'), array_keys($monthly)), $monthly);
+        $period = match (true) {
+            $from !== '' && $to !== '' => date_label($from, 'd M Y') . ' to ' . date_label($to, 'd M Y'),
+            $from !== '' => 'From ' . date_label($from, 'd M Y'),
+            $to !== '' => 'Up to ' . date_label($to, 'd M Y'),
+            default => 'All records',
+        };
         ?>
         <section class="section-block">
-            <div class="section-header"><div><h2>Penalty statistics</h2><p>Void penalties are excluded from every total.</p></div>
+            <div class="section-header"><div><h2>Penalty statistics</h2><p>Reporting period: <strong><?= e($period) ?></strong>. Void penalties are excluded from fines and balances.</p></div>
                 <a class="text-link" href="<?= e(page_url('dashboard')) ?>">More charts on the overview</a></div>
+            <form method="get" action="index.php" class="panel filters report-filter">
+                <input type="hidden" name="page" value="penalties"><?php if ($penaltyStaff): ?><input type="hidden" name="view" value="reports"><?php endif ?>
+                <div><label for="report-from">From <span class="optional">(optional)</span></label><input type="date" id="report-from" name="from" value="<?= e($from) ?>"></div>
+                <div><label for="report-to">To <span class="optional">(optional)</span></label><input type="date" id="report-to" name="to" value="<?= e($to) ?>"></div>
+                <button type="submit" class="button">Update reports</button>
+                <?php if ($from !== '' || $to !== ''): ?><a class="text-link" href="<?= e(page_url('penalties', $penaltyStaff ? ['view' => 'reports'] : [])) ?>">Show all records</a><?php endif ?>
+            </form>
+            <?php if ($rangeError): ?><p class="notice notice-error" role="alert"><?= icon('alert', 18) ?><span><?= e($rangeError) ?></span></p><?php endif ?>
             <div class="stat-grid">
-                <?php stat_card('Issued fines', money($totals['fines']), 'Total fines excluding void records', 'shield', 'gold'); ?>
-                <?php stat_card('Verified payments', money($totals['paid']), 'Receipts recorded', 'check', 'teal'); ?>
-                <?php stat_card('Outstanding balance', money($totals['balance']), 'Unpaid issued penalties', 'list', 'blue'); ?>
+                <?php stat_card('Issued fines', money($report['fines']), 'Non-void fines issued in this period', 'shield', 'gold'); ?>
+                <?php stat_card('Verified payments', money($report['paid']),
+                    $report['void_paid'] > 0 ? 'Includes ' . money($report['void_paid']) . ' paid on voided penalties' : 'Payments verified in this period', 'check', 'teal'); ?>
+                <?php stat_card('Outstanding balance', money($report['balance']), 'Unpaid part of fines issued in this period', 'list', 'blue'); ?>
             </div>
             <div class="report-grid">
-                <?php report_chart('Violations by category', 'Every recorded incident, grouped by violation type.', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'There are no incident records.'); ?>
-                <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines have been issued.', fn ($value): string => money($value)); ?>
+                <?php report_chart('Violations by category', 'Incidents that occurred in this period, by violation type.', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'No incidents occurred in this period.'); ?>
+                <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines were issued in this period.', fn ($value): string => money($value)); ?>
+                <?php report_chart('Monthly issued fines', 'Non-void fines issued in each month of this period.', $monthly, 'Fines', 'No fines were issued in this period.', fn ($value): string => money($value)); ?>
             </div>
         </section>
     <?php endif ?>

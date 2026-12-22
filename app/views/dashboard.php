@@ -147,11 +147,12 @@ $tilePages = match ($role) {
 <?php endif ?>
 <?php if (in_array($role, ['TECHNICAL_STAFF', 'LAB_ADMIN'], true)): ?>
     <?php
-    // Module 4 reports (FR407). VOID records remain visible in history but do
-    // not contribute to issued fines, collections, balances or restrictions.
+    // Module 4 reports (FR407). VOID records remain visible in history but do not contribute to issued
+    // fines, balances or restrictions. A verified payment stays in collections even if its penalty is voided later.
     $penaltyReport = query("SELECT
         COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount ELSE 0 END), 0) AS fines,
-        COALESCE(SUM(CASE WHEN status = 'PAID' THEN paid_amount ELSE 0 END), 0) AS collections,
+        COALESCE(SUM(paid_amount), 0) AS collections,
+        COALESCE(SUM(CASE WHEN status = 'VOID' THEN paid_amount ELSE 0 END), 0) AS void_paid,
         COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount - paid_amount ELSE 0 END), 0) AS balance
         FROM penalties")->fetch();
     $violationTrend = query('SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC')
@@ -176,7 +177,8 @@ $tilePages = match ($role) {
             <p>Issued fines, verified collections, outstanding balances and recorded violation trends.</p></div><a class="text-link" href="<?= e(page_url('penalties')) ?>">View penalty records</a></div>
         <div class="stat-grid">
             <?php stat_card('Issued fines', money($penaltyReport['fines']), 'Non-void penalty records', 'shield', 'gold'); ?>
-            <?php stat_card('Verified collections', money($penaltyReport['collections']), 'Fully paid penalty records', 'check', 'teal'); ?>
+            <?php stat_card('Verified collections', money($penaltyReport['collections']),
+                $penaltyReport['void_paid'] > 0 ? 'Includes ' . money($penaltyReport['void_paid']) . ' paid on voided penalties' : 'Verified payment receipts', 'check', 'teal'); ?>
             <?php stat_card('Outstanding balance', money($penaltyReport['balance']), 'Issued fines not yet paid', 'list', 'blue'); ?>
         </div>
         <div class="report-grid">

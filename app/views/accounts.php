@@ -49,6 +49,31 @@ $statuses = ['PENDING', 'ACTIVE', 'REJECTED', 'DEACTIVATED'];
             </form>
         <?php endif ?>
     </section>
+    <?php if ($account && (int) $account['user_id'] !== (int) $user['user_id']): ?>
+        <?php $dependencies = account_dependencies((int) $account['user_id']); ?>
+        <section class="panel panel-padding form-panel danger-zone" aria-labelledby="delete-account-heading">
+            <h2 id="delete-account-heading">Delete account</h2>
+            <?php if ($dependencies): ?>
+                <p>This account cannot be deleted because it has <?= e(implode(', ', $dependencies)) ?>.
+                    To remove access while keeping that history, set the account status to <strong>Deactivated</strong> and save.</p>
+            <?php else: ?>
+                <p>This account has no bookings, borrowing, clearance, penalty or activity records, so it can be permanently deleted.</p>
+                <div><button type="button" class="button button-quiet-danger" data-dialog="delete-account">Delete account</button></div>
+                <dialog class="form-dialog" id="delete-account" aria-labelledby="delete-account-title">
+                    <div class="dialog-head"><h2 id="delete-account-title">Delete this account?</h2>
+                        <button type="button" class="icon-button dialog-close" aria-label="Close"><?= icon('close', 20) ?></button></div>
+                    <div class="dialog-body">
+                        <p class="dialog-intro"><?= e($account['full_name'] . ' · ' . $account['university_id'] . ' · ' . ROLES[$account['role']]) ?></p>
+                        <form method="post" action="<?= e(page_url('accounts', ['id' => $accountId])) ?>" class="stack-form">
+                            <?php csrf_field() ?><input type="hidden" name="action" value="delete">
+                            <p>The account is removed permanently and cannot be restored. The deletion is recorded in the audit log.</p>
+                            <div class="dialog-actions"><button type="submit" class="button button-danger">Delete permanently</button></div>
+                        </form>
+                    </div>
+                </dialog>
+            <?php endif ?>
+        </section>
+    <?php endif ?>
 <?php else: ?>
     <?php
     $status = input('status', $_GET);
