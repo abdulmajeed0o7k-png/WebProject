@@ -124,6 +124,27 @@ function cancel_borrowing(array $user): void
     redirect('loans');
 }
 
+// Students may change the purpose of their own request until it is collected.
+function update_borrowing_purpose(array $user): void
+{
+    $borrowingId = (int) input('borrowing_id');
+    $purpose = field('purpose', 'Purpose', 500);
+    transaction(function () use ($user, $borrowingId, $purpose): void {
+        locked_user($user);
+        $borrowing = query("SELECT borrowing_id FROM borrowings
+            WHERE borrowing_id = ? AND student_id = ? AND status = 'CONFIRMED' FOR UPDATE",
+            [$borrowingId, $user['user_id']])->fetch();
+        if (!$borrowing) {
+            throw new FormError('Only the purpose of your own uncollected requests can be edited.');
+        }
+        query('UPDATE borrowings SET purpose = ? WHERE borrowing_id = ? AND student_id = ?',
+            [$purpose, $borrowingId, $user['user_id']]);
+        audit((int) $user['user_id'], 'borrowings', $borrowingId, 'UPDATE_PURPOSE', 'Updated borrowing purpose before pickup.');
+    });
+    set_flash('Borrowing purpose updated.');
+    redirect('loans');
+}
+
 // A cancelled, uncollected request can be permanently removed for the CRUD
 // delete demonstration. Active and closed loans remain immutable history.
 function delete_cancelled_borrowing(array $user): void
@@ -197,7 +218,6 @@ function correct_borrowing_request(array $staff, array $borrowing): array
         throw new FormError('Only an uncollected borrowing request can be corrected.');
     }
     $slot = staff_borrowing_interval();
-    $purpose = field('purpose', 'Purpose', 500);
     $items = query('SELECT equipment_id FROM borrowing_items WHERE borrowing_id = ? ORDER BY equipment_id FOR UPDATE',
         [$borrowing['borrowing_id']])->fetchAll(PDO::FETCH_COLUMN);
     if (!$items) {
@@ -209,11 +229,11 @@ function correct_borrowing_request(array $staff, array $borrowing): array
             throw new FormError('One or more units are no longer available for the corrected period.');
         }
     }
-    query('UPDATE borrowings SET requested_start_at = ?, requested_end_at = ?, purpose = ? WHERE borrowing_id = ?',
-        [...$slot, $purpose, $borrowing['borrowing_id']]);
+    query('UPDATE borrowings SET requested_start_at = ?, requested_end_at = ? WHERE borrowing_id = ?',
+        [...$slot, $borrowing['borrowing_id']]);
     audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CORRECT_REQUEST',
         'Corrected requested period before pickup.');
-    return ['Borrowing request details corrected.', []];
+    return ['Requested borrowing period corrected.', []];
 }
 
 function equipment_available_except(int $equipmentId, array $slot, int $borrowingId): bool
@@ -237,6 +257,11 @@ function checkout_borrowing(array $staff, array $borrowing): array
     }
     $expectedReturn = $deadline->format('Y-m-d H:i:s');
     $custody = [date('Y-m-d H:i:s'), $expectedReturn];
+    // A deadline other than the student's requested return time needs the student's in-person agreement.
+    $revised = $expectedReturn !== date('Y-m-d H:i:00', strtotime($borrowing['requested_end_at']));
+    if ($revised && input('deadline_agreed') !== '1') {
+        throw new FormError('The return deadline differs from the requested return time. Confirm that the student has agreed to the revised deadline in person.');
+    }
 
     // The student must still be eligible at the desk, not only when the request was made.
     $studentId = (int) $borrowing['student_id'];

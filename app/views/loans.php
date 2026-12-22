@@ -39,11 +39,15 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
             </div>
         <?php endif ?>
         <div class="table-wrap"><table>
-            <thead><tr><th scope="col">Unit</th><th scope="col">Pickup</th><th scope="col">Return deadline</th><th scope="col">Returned</th><th scope="col">Condition</th></tr></thead>
+            <thead><tr><th scope="col">Unit</th><th scope="col">Pickup</th><th scope="col">Requested return</th><th scope="col">Return deadline</th><th scope="col">Returned</th><th scope="col">Condition</th></tr></thead>
             <tbody><?php foreach ($items as $item): ?>
                 <tr><td><strong><?= e($item['model_name']) ?></strong><small class="ref"><?= e($item['asset_tag']) ?></small></td>
                     <td><?= e(date_label($item['pickup_at'])) ?></td>
-                    <td><?= e(date_label($item['expected_return_at'] ?: $request['requested_end_at'])) ?>
+                    <td><?= e(date_label($request['requested_end_at'])) ?></td>
+                    <td><?= e(date_label($item['expected_return_at'])) ?>
+                        <?php if ($item['expected_return_at'] && $item['expected_return_at'] !== $request['requested_end_at']): ?>
+                            <small>Revised at checkout</small>
+                        <?php endif ?>
                         <?php if ($item['pickup_at'] && !$item['return_condition'] && $item['expected_return_at'] < date('Y-m-d H:i:s')): ?>
                             <small><?= badge('OVERDUE') ?></small>
                         <?php endif ?>
@@ -57,7 +61,7 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
         <?php if ($staff && $request['status'] === 'CONFIRMED'): ?>
             <div class="loan-footer staff-actions">
                 <details>
-                    <summary>Correct request before pickup</summary>
+                    <summary>Correct requested period before pickup</summary>
                     <form method="post" action="<?= e(page_url('loans')) ?>" class="stack-form inline-form">
                         <?php csrf_field() ?><input type="hidden" name="action" value="update_request">
                         <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
@@ -65,7 +69,6 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
                             <input type="datetime-local" id="start-<?= e($id) ?>" name="start" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_start_at']))) ?>"></div>
                             <div><label for="end-<?= e($id) ?>">Requested return</label>
                             <input type="datetime-local" id="end-<?= e($id) ?>" name="end" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_end_at']))) ?>"></div></div>
-                        <label for="purpose-<?= e($id) ?>">Purpose</label><textarea id="purpose-<?= e($id) ?>" name="purpose" rows="2" maxlength="500" required><?= e($request['purpose']) ?></textarea>
                         <div><button type="submit" class="button button-secondary">Save correction</button></div>
                     </form>
                 </details>
@@ -74,6 +77,9 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
                     <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
                     <label for="deadline-<?= e($id) ?>">Expected return date and time</label>
                     <input type="datetime-local" id="deadline-<?= e($id) ?>" name="expected_return" required value="<?= e(date('Y-m-d\\TH:i', strtotime($request['requested_end_at']))) ?>">
+                    <small>Requested return: <?= e(date_label($request['requested_end_at'])) ?></small>
+                    <label class="checkbox-label"><input type="checkbox" name="deadline_agreed" value="1">
+                        The student has agreed in person to the revised deadline (required only if it differs from the requested return time)</label>
                     <div><button type="submit" class="button">Record equipment checkout</button></div>
                 </form>
             </div>
@@ -97,6 +103,18 @@ page_heading($staff ? 'Borrowing records' : 'My borrowing requests',
             </div>
         <?php endif ?>
         <?php if (!$staff && $request['status'] === 'CONFIRMED'): ?>
+            <div class="loan-footer">
+                <details>
+                    <summary>Edit purpose</summary>
+                    <form method="post" action="<?= e(page_url('loans')) ?>" class="stack-form inline-form">
+                        <?php csrf_field() ?><input type="hidden" name="action" value="update_purpose">
+                        <input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
+                        <label for="purpose-<?= e($id) ?>">Purpose</label>
+                        <textarea id="purpose-<?= e($id) ?>" name="purpose" rows="2" maxlength="500" required><?= e($request['purpose']) ?></textarea>
+                        <div><button type="submit" class="button button-secondary">Save purpose</button></div>
+                    </form>
+                </details>
+            </div>
             <form class="loan-footer" method="post" action="<?= e(page_url('loans')) ?>">
                 <?php csrf_field() ?><input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
                 <button type="submit" class="button button-secondary">Cancel request</button>

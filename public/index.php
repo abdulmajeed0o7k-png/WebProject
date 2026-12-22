@@ -119,6 +119,9 @@ try {
                         if (input('action') === 'delete_cancelled') {
                             delete_cancelled_borrowing($user);
                         }
+                        if (input('action') === 'update_purpose') {
+                            update_borrowing_purpose($user);
+                        }
                         cancel_borrowing($user);
                     }
                     require_role($user, ['TECHNICAL_STAFF']);
