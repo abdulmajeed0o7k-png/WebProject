@@ -194,22 +194,19 @@ function manage_borrowing_record(array $staff): void
     redirect('loans', $target + ['reference' => $reference]);
 }
 
-function staff_borrowing_interval(): array
+// Staff correct only the pickup time; the return date is set once, at checkout.
+function staff_borrowing_interval(array $borrowing): array
 {
-    $start = input('start');
-    $end = input('end');
-    $dates = [];
-    foreach ([$start, $end] as $value) {
-        $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value);
-        if (!$date || $date->format('Y-m-d\TH:i') !== $value) {
-            throw new FormError('Enter valid requested pickup and return dates and times.');
-        }
-        $dates[] = $date->format('Y-m-d H:i:s');
+    $value = input('start');
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value);
+    if (!$date || $date->format('Y-m-d\TH:i') !== $value) {
+        throw new FormError('Enter a valid requested pickup date and time.');
     }
-    if ($dates[0] >= $dates[1]) {
-        throw new FormError('The requested return time must be after the requested pickup time.');
+    $start = $date->format('Y-m-d H:i:s');
+    if ($start >= $borrowing['requested_end_at']) {
+        throw new FormError('The pickup time must be before the requested return time (' . date_label($borrowing['requested_end_at']) . ').');
     }
-    return $dates;
+    return [$start, $borrowing['requested_end_at']];
 }
 
 function correct_borrowing_request(array $staff, array $borrowing): array
@@ -217,7 +214,7 @@ function correct_borrowing_request(array $staff, array $borrowing): array
     if ($borrowing['status'] !== 'CONFIRMED') {
         throw new FormError('Only an uncollected borrowing request can be corrected.');
     }
-    $slot = staff_borrowing_interval();
+    $slot = staff_borrowing_interval($borrowing);
     $items = query('SELECT equipment_id FROM borrowing_items WHERE borrowing_id = ? ORDER BY equipment_id FOR UPDATE',
         [$borrowing['borrowing_id']])->fetchAll(PDO::FETCH_COLUMN);
     if (!$items) {
@@ -229,11 +226,11 @@ function correct_borrowing_request(array $staff, array $borrowing): array
             throw new FormError('One or more units are no longer available for the corrected period.');
         }
     }
-    query('UPDATE borrowings SET requested_start_at = ?, requested_end_at = ? WHERE borrowing_id = ?',
-        [...$slot, $borrowing['borrowing_id']]);
+    query('UPDATE borrowings SET requested_start_at = ? WHERE borrowing_id = ?',
+        [$slot[0], $borrowing['borrowing_id']]);
     audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CORRECT_REQUEST',
-        'Corrected requested period before pickup.');
-    return ['Requested borrowing period corrected.', []];
+        'Corrected requested pickup time before pickup.');
+    return ['Requested pickup time corrected.', []];
 }
 
 function equipment_available_except(int $equipmentId, array $slot, int $borrowingId): bool
@@ -300,10 +297,14 @@ function checkout_borrowing(array $staff, array $borrowing): array
     }
     query('UPDATE borrowing_items SET pickup_at = NOW(), expected_return_at = ? WHERE borrowing_id = ? AND pickup_at IS NULL',
         [$expectedReturn, $borrowing['borrowing_id']]);
-    query("UPDATE borrowings SET status = 'ACTIVE' WHERE borrowing_id = ? AND status = 'CONFIRMED'",
-        [$borrowing['borrowing_id']]);
+    // The agreed deadline becomes the borrowing's return date. A pickup earlier than the
+    // requested start moves the start to now, so the period stays valid.
+    query("UPDATE borrowings SET requested_start_at = LEAST(requested_start_at, NOW()), requested_end_at = ?, status = 'ACTIVE'
+        WHERE borrowing_id = ? AND status = 'CONFIRMED'",
+        [$expectedReturn, $borrowing['borrowing_id']]);
     audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CHECKOUT',
-        'Checked out ' . count($items) . ' unit(s); expected return ' . $expectedReturn . '.');
+        'Checked out ' . count($items) . ' unit(s); return date ' . $expectedReturn
+        . ($revised ? ' (revised from ' . $borrowing['requested_end_at'] . ', agreed with student in person)' : '') . '.');
     return ['Equipment checkout recorded.', []];
 }
 
