@@ -109,7 +109,7 @@ page_heading('Borrowing dashboard', 'Your equipment in custody, upcoming deadlin
 
     <div class="row g-3 mt-0">
         <div class="col-xl-6">
-            <section class="panel panel-padding report-chart h-100">
+            <section class="card panel-padding report-chart h-100">
                 <h3>Borrowing hours by equipment category</h3>
                 <p>Items and hours per category (borrowing items joined with requests, units and models).</p>
                 <?php if (!$report['byCategory']): ?>

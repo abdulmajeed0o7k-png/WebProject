@@ -1,0 +1,24 @@
+# Module 3 browser checks
+
+- Run at: Mon Dec 28 2026 00:08:19 GMT+0800 (Singapore Standard Time)
+- Portal: http://127.0.0.1:8010/index.php
+- Browser: Edg/159.0.4402.78 (headless)
+- 15 checks: 15 PASS, 0 FAIL
+
+| ID | Check | Result | Evidence |
+| --- | --- | --- | --- |
+| B01 | Return before pickup is flagged in the browser | **PASS** | The return time must be after the pickup time. |
+| B02 | Choosing dates refreshes availability in place and keeps selections | **PASS** | 2 units selected Review request |
+| B03 | Review modal lists the request before it is sent; double clicks send one request | **PASS** | 2 units for 18 Mar 2027, 10:00 AM to 18 Mar 2027, 1:00 PM:ESP32 DevKitQA-IOT-03E… → BR-844F485A03B90454 |
+| B04 | The QR code decodes to the record address; it can be downloaded | **PASS** | decoded http://127.0.0.1:8010/index.php?page=loans&reference=BR-844F485A03B90454; downloaded BR-844F485A03B90454.png |
+| B05 | Cancel asks for confirmation in a modal | **PASS** | "Cancel borrowing request"; Keep request leaves it unchanged |
+| B06 | Checkout stays disabled until the student and every unit are verified | **PASS** | 2 of 2 units verified |
+| B07 | Changing the deadline requires the agreement checkbox | **PASS** | hidden while unchanged; shown and required when changed |
+| B08 | Checkout confirms in a modal and records the pickup | **PASS** | Equipment checkout recorded. |
+| B09 | Inspection form: selection enables fields and damage needs a note | **PASS** | Save inspection for 2 items; note required for damage; hint "Unit goes to maintenance; a damage violation is sent for penalty review." |
+| B10 | Partial return through the browser | **PASS** | One item inspected. 1 item(s) are still on loan. History: Request submitted → Equipment checked out → Return inspected |
+| B11 | Dashboard charts draw and show tooltips on hover and focus | **PASS** | 3 SVG charts; bar tooltip "Confirmed4 requests"; line tooltip "Nov 20260 requests" |
+| B12 | Live deadline countdown text | **PASS** | Overdue by 1 d 2 h; Due in 80 d 12 h |
+| B13 | Period filter submits on change | **PASS** | page=borrowing-dashboard&from=2026-06-01&to=2026-12-28 |
+| B14 | Mobile width: Module 3 pages fit without sideways scrolling | **PASS** | QA9001:equipment=0px, QA9001:loans=0px, QA9001:loans=0px, QA9001:borrowing-dashboard=0px, QA9001:dashboard=0px, FKST001:loans=0px, FKST001:loans=0px, FKST001:dashboard=0px |
+| B15 | No script errors or security-policy violations on any visited page | **PASS** | none |

@@ -46,7 +46,7 @@ Use `CB24002`, `CB24003`, and `CB24004` to demonstrate pending, rejected, and de
 | --- | --- |
 | Login, user management, and equipment registration | Student registration and administrator approval, hashed passwords, ID or email login, session expiry and logout, role-based access, profile editing, account management, clearance document upload with staff approve, reject, and revoke decisions, equipment model and unit registration with approval, archive and delete rules, QR equipment tags, and service-status and clearance reports |
 | Lab venue and slot reservation | Lab, room, and workstation management, closure scheduling that previews and cancels affected bookings after confirmation, lab and space search, interval availability, booking creation and same-space rescheduling, cancellation, booking QR references, check-in and check-out, reservation monitoring, and booking and occupancy reports |
-| Hardware borrowing and return | Equipment search, borrowing clearance and restriction checks, multi-unit requests, cancellation before pickup, and views of pickup, deadline, overdue, and inspection records |
+| Hardware borrowing and return | Equipment search, borrowing clearance and restriction checks, multi-unit requests with a review step, purpose editing and cancellation before pickup, a staff **Borrowing desk** with reference lookup, identity and per-unit checkout checks, full or partial return inspection with late, damage, and loss violations, a searchable request history, and a student **Borrowing dashboard** with charts and join reports. Tests are in `tests/module3/` |
 | Penalties | Personal penalty history and restrictions, authorized incident and receipt views, and reports on fines, collections, and balances |
 
 ## QR codes and reference lookup
@@ -55,7 +55,7 @@ Use `CB24002`, `CB24003`, and `CB24004` to demonstrate pending, rejected, and de
 | --- | --- | --- |
 | 1 · Equipment | In **Equipment inventory**, open an approved unit and show its QR tag. | Choose **Enter an equipment reference** in the inventory and type the equipment reference. |
 | 2 · Reservations | In **My bookings**, open a confirmed booking reference. | Enter the reference on the bookings page. Attendance actions follow the booking's scheduled times and permissions. |
-| 3 · Borrowing | As a student, open **Equipment borrowing**, choose **My requests**, and open a borrowing reference. | As Lab Technical Staff, open **Borrowing desk**, then **Borrowing records**. Enter the reference and use the checkout or return inspection form. |
+| 3 · Borrowing | As a student, open **Equipment borrowing**, choose **My requests**, and open a borrowing reference. Use **Download QR code** to save it. | As Lab Technical Staff, open **Borrowing desk**, enter the reference, and use the checkout or return inspection form. Scanning the code opens the same record after sign-in. |
 | 4 · Penalties | In **Penalties**, open a reference under **Penalty history** to show the receipt QR code. | Use the phone's Camera app to open the receipt as the owning student or authorized penalty staff. |
 
 The portal displays QR codes and provides reference fields for looking up records. It does not request camera access.

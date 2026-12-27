@@ -196,7 +196,7 @@ function report_chart(string $title, string $description, array $rows, string $v
     $format ??= fn ($value): string => (string) $value;
     $max = $rows ? max(array_map('floatval', $rows)) : 0;
     ?>
-    <section class="panel panel-padding report-chart">
+    <section class="card panel-padding report-chart">
         <h3><?= e($title) ?></h3>
         <p><?= e($description) ?></p>
         <?php if (!$rows || $max <= 0): ?>
