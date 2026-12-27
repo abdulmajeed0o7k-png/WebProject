@@ -210,6 +210,9 @@ $tilePages = match ($role) {
             <?php stat_card('Overdue penalties', (int) $followUp['overdue'], money($followUp['overdue_amount']) . ' unpaid after the due date', 'alert', 'gold'); ?>
             <?php stat_card('Incidents awaiting review', $awaitingReview, 'Open incidents without a decision', 'list', 'blue'); ?>
             <?php stat_card('Students restricted', $restricted, 'Borrowing or facility privileges revoked', 'shield', 'teal'); ?>
+            <?php // All-time verified payments from penalty_totals() above, the figure the Penalties pages use (voided penalties keep their payment).
+            stat_card('Verified Payments (RM)', money($penaltySummary['paid']), $penaltySummary['void_paid'] > 0
+                ? 'All time; includes ' . money($penaltySummary['void_paid']) . ' paid on voided penalties' : 'All payments verified to date', 'check', 'teal'); ?>
         </div>
         <div class="report-grid">
             <?php report_chart('Violation trend', 'Incidents recorded in each of the last six months (violations table, COUNT).', $violationTrend, 'Incidents', 'No incidents were recorded in the last six months.', null, 'line'); ?>
