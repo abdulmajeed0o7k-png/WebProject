@@ -19,8 +19,9 @@ if (menuButton) {
 }
 
 // Presentation only: give each table cell its column label so narrow screens can stack rows as records.
-// The explicit roles keep table semantics when the stylesheet changes the display type.
-document.querySelectorAll('.table-wrap table').forEach((table) => {
+// The explicit roles keep table semantics when the stylesheet changes the display type. Compact tables
+// marked data-no-stack (a few short columns) keep their grid at every width.
+document.querySelectorAll('.table-wrap table:not([data-no-stack])').forEach((table) => {
     const headings = [...table.querySelectorAll('thead th')].map((heading) => heading.textContent.trim());
     table.setAttribute('role', 'table');
     table.querySelectorAll('thead, tbody').forEach((group) => group.setAttribute('role', 'rowgroup'));

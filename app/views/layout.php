@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0c2e35">
     <title><?= e($title) ?> | MyFKLab</title>
+    <link rel="stylesheet" href="assets/vendor/bootstrap/bootstrap.min.css">
     <link rel="stylesheet" href="assets/portal.css">
+    <script defer src="assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script defer src="assets/portal.js"></script>
 </head>
 <body class="<?= $user ? 'portal' : 'guest' ?>">
@@ -39,8 +41,11 @@
         'spaces' => ['flask', 'Lab reservations', ['spaces', 'bookings']],
         'venues' => ['pin', 'Labs and spaces', ['venues']],
         'inventory' => ['box', 'Equipment inventory', ['inventory']],
-        'equipment' => ['swap', $user['role'] === 'TECHNICAL_STAFF' ? 'Borrowing desk' : 'Equipment borrowing',
-            ['equipment', 'loans']],
+        // Students browse the catalogue; technical staff work from the borrowing records (the desk).
+        ...($user['role'] === 'TECHNICAL_STAFF'
+            ? ['loans' => ['swap', 'Borrowing desk', ['loans', 'equipment']]]
+            : ['equipment' => ['swap', 'Equipment borrowing', ['equipment', 'loans']]]),
+        'borrowing-dashboard' => ['chart', 'Borrowing dashboard', ['borrowing-dashboard']],
         'clearance' => ['shield', 'Borrowing clearance', ['clearance']],
         'penalties' => ['list', $user['role'] === 'LAB_ADMIN' ? 'Penalty reports' : 'Penalties', ['penalties']],
         'accounts' => ['users', 'User accounts', ['accounts']],

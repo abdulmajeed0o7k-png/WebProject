@@ -56,15 +56,95 @@ function equipment_available(int $id, ?array $slot): bool
         ) LIMIT 1", [$id, $slot[1], $slot[0]])->fetchColumn();
 }
 
-function borrowing_rows(array $user): array
+// Escapes LIKE wildcards so a search for "50%" or "FK_NET" matches those characters literally.
+function like_pattern(string $text): string
 {
-    $where = $user['role'] === 'STUDENT' ? 'WHERE b.student_id = ?' : '';
-    return query("SELECT b.*, u.full_name, u.university_id, i.borrowing_item_id, i.expected_return_at,
-        i.pickup_at, i.returned_at, i.return_condition, i.inspection_note, e.asset_tag, m.model_name, m.category
+    return '%' . addcslashes($text, '\\%_') . '%';
+}
+
+// Borrowing statuses a history filter accepts. OVERDUE is derived: an active item past its deadline.
+const BORROWING_FILTERS = ['CONFIRMED', 'ACTIVE', 'OVERDUE', 'CLOSED', 'CANCELLED'];
+
+// Validated history filters from a query string (FR306 search). Invalid values become errors, not silent matches.
+function borrowing_filters(array $source): array
+{
+    $filters = ['q' => mb_substr(input('q', $source), 0, 100), 'status' => input('status', $source),
+        'from' => input('from', $source), 'to' => input('to', $source), 'error' => ''];
+    if ($filters['status'] !== '' && !in_array($filters['status'], BORROWING_FILTERS, true)) {
+        $filters['status'] = '';
+        $filters['error'] = 'Choose a status from the list.';
+    }
+    foreach (['from', 'to'] as $key) {
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $filters[$key]);
+        if ($filters[$key] !== '' && (!$date || $date->format('Y-m-d') !== $filters[$key])) {
+            $filters[$key] = '';
+            $filters['error'] = 'Enter dates in the format YYYY-MM-DD.';
+        }
+    }
+    if ($filters['from'] !== '' && $filters['to'] !== '' && $filters['from'] > $filters['to']) {
+        $filters['error'] = 'The "from" date must be on or before the "to" date.';
+        $filters['to'] = '';
+    }
+    return $filters;
+}
+
+// One row per borrowing item, joined with its request, student, unit and model. A student sees only their own
+// requests. Filters match a whole request: if any of its items matches the search, every item is listed.
+function borrowing_rows(array $user, array $filters = [], string $reference = ''): array
+{
+    $where = [];
+    $params = [];
+    if ($user['role'] === 'STUDENT') {
+        $where[] = 'b.student_id = ?';
+        $params[] = $user['user_id'];
+    }
+    if ($reference !== '') {
+        $where[] = 'b.qr_reference = ?';
+        $params[] = $reference;
+    }
+    if (($filters['q'] ?? '') !== '') {
+        $pattern = like_pattern($filters['q']);
+        $studentMatch = $user['role'] === 'STUDENT' ? '' : ' OR su.full_name LIKE ? OR su.university_id LIKE ?';
+        $where[] = "b.borrowing_id IN (SELECT si.borrowing_id FROM borrowing_items si
+            JOIN borrowings sb ON sb.borrowing_id = si.borrowing_id JOIN users su ON su.user_id = sb.student_id
+            JOIN equipment se ON se.equipment_id = si.equipment_id JOIN equipment_models sm ON sm.model_id = se.model_id
+            WHERE sb.qr_reference LIKE ? OR sb.purpose LIKE ? OR sm.model_name LIKE ? OR se.asset_tag LIKE ? OR sm.category LIKE ?$studentMatch)";
+        array_push($params, ...array_fill(0, $studentMatch ? 7 : 5, $pattern));
+    }
+    if (($filters['status'] ?? '') === 'OVERDUE') {
+        $where[] = "b.status = 'ACTIVE' AND EXISTS (SELECT 1 FROM borrowing_items oi WHERE oi.borrowing_id = b.borrowing_id
+            AND oi.pickup_at IS NOT NULL AND oi.return_condition IS NULL AND oi.expected_return_at < NOW())";
+    } elseif (($filters['status'] ?? '') !== '') {
+        $where[] = 'b.status = ?';
+        $params[] = $filters['status'];
+    }
+    // The date range applies to the requested borrowing period: requests overlapping the chosen days.
+    if (($filters['from'] ?? '') !== '') {
+        $where[] = 'b.requested_end_at >= ?';
+        $params[] = $filters['from'] . ' 00:00:00';
+    }
+    if (($filters['to'] ?? '') !== '') {
+        $where[] = 'b.requested_start_at < ?';
+        $params[] = date('Y-m-d', strtotime($filters['to'] . ' +1 day')) . ' 00:00:00';
+    }
+    $sql = 'SELECT b.*, u.full_name, u.university_id, i.borrowing_item_id, i.equipment_id, i.expected_return_at,
+        i.pickup_at, i.returned_at, i.return_condition, i.inspection_note, e.asset_tag, e.service_status,
+        e.approval_status, m.model_name, m.category
         FROM borrowings b JOIN users u ON u.user_id = b.student_id JOIN borrowing_items i USING (borrowing_id)
-        JOIN equipment e USING (equipment_id) JOIN equipment_models m USING (model_id)
-        $where ORDER BY b.created_at DESC, b.borrowing_id DESC, i.borrowing_item_id",
-        $where ? [$user['user_id']] : [])->fetchAll();
+        JOIN equipment e USING (equipment_id) JOIN equipment_models m USING (model_id)'
+        . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+        . ' ORDER BY b.created_at DESC, b.borrowing_id DESC, i.borrowing_item_id';
+    return query($sql, $params)->fetchAll();
+}
+
+// The record's change history, oldest first, from the audit log: request, edits, checkout, inspections, cancellation.
+function borrowing_history(int $borrowingId): array
+{
+    return query("SELECT a.action, a.description, a.created_at, u.full_name, u.role FROM audit_logs a
+        LEFT JOIN users u ON u.user_id = a.user_id
+        WHERE (a.table_name = 'borrowings' AND a.record_id = ?)
+            OR (a.table_name = 'borrowing_items' AND a.record_id IN (SELECT borrowing_item_id FROM borrowing_items WHERE borrowing_id = ?))
+        ORDER BY a.created_at, a.audit_id", [$borrowingId, $borrowingId])->fetchAll();
 }
 
 function create_borrowing(array $user): void
@@ -84,7 +164,7 @@ function create_borrowing(array $user): void
     }
     $ids = array_unique($ids);
     sort($ids);
-    transaction(function () use ($user, $slot, $purpose, $ids): void {
+    $reference = transaction(function () use ($user, $slot, $purpose, $ids): string {
         locked_user($user);
         if ((latest_clearance((int) $user['user_id'])['status'] ?? '') !== 'APPROVED') {
             throw new FormError('Approved borrowing clearance is required.');
@@ -107,20 +187,31 @@ function create_borrowing(array $user): void
         foreach ($ids as $id) {
             query('INSERT INTO borrowing_items (borrowing_id, equipment_id) VALUES (?,?)', [$borrowing, $id]);
         }
+        audit((int) $user['user_id'], 'borrowings', $borrowing, 'CREATE_REQUEST',
+            'Requested ' . count($ids) . ' unit(s) from ' . $slot[0] . ' to ' . $slot[1] . '.');
+        return query('SELECT qr_reference FROM borrowings WHERE borrowing_id = ?', [$borrowing])->fetchColumn();
     });
-    set_flash('Equipment request confirmed. Keep the reference for collection.');
-    redirect('loans');
+    set_flash('Equipment request confirmed. Show this QR code or reference at the borrowing desk to collect it.');
+    redirect('loans', ['reference' => $reference]);
 }
 
 function cancel_borrowing(array $user): void
 {
-    $updated = query("UPDATE borrowings SET status = 'CANCELLED', cancelled_at = NOW()
-        WHERE borrowing_id = ? AND student_id = ? AND status = 'CONFIRMED'",
-        [(int) input('borrowing_id'), $user['user_id']]);
-    if (!$updated->rowCount()) {
-        throw new FormError('Only your uncollected requests can be cancelled.');
-    }
-    set_flash('Borrowing request cancelled.');
+    $borrowingId = (int) input('borrowing_id');
+    transaction(function () use ($user, $borrowingId): void {
+        locked_user($user);
+        $borrowing = query("SELECT borrowing_id FROM borrowings
+            WHERE borrowing_id = ? AND student_id = ? AND status = 'CONFIRMED' FOR UPDATE",
+            [$borrowingId, $user['user_id']])->fetch();
+        if (!$borrowing) {
+            throw new FormError('Only your uncollected requests can be cancelled.');
+        }
+        // Cancellation is the logical delete: the record and its items stay as history and free the units.
+        query("UPDATE borrowings SET status = 'CANCELLED', cancelled_at = NOW() WHERE borrowing_id = ? AND status = 'CONFIRMED'",
+            [$borrowingId]);
+        audit((int) $user['user_id'], 'borrowings', $borrowingId, 'CANCEL_REQUEST', 'Cancelled the request before pickup.');
+    });
+    set_flash('Borrowing request cancelled. The units are free for other students.');
     redirect('loans');
 }
 
@@ -174,7 +265,7 @@ function delete_cancelled_borrowing(array $user): void
 function manage_borrowing_record(array $staff): void
 {
     require_role($staff, ['TECHNICAL_STAFF']);
-    $action = choice('action', ['update_request', 'checkout', 'inspect_return']);
+    $action = choice('action', ['update_request', 'checkout', 'inspect_return', 'inspect_returns']);
     $reference = field('reference', 'Borrowing reference', 64);
 
     [$message, $target] = transaction(function () use ($staff, $action, $reference): array {
@@ -186,6 +277,7 @@ function manage_borrowing_record(array $staff): void
         return match ($action) {
             'update_request' => correct_borrowing_request($staff, $borrowing),
             'checkout' => checkout_borrowing($staff, $borrowing),
+            'inspect_returns' => inspect_borrowing_items($staff, $borrowing),
             default => inspect_borrowing_item($staff, $borrowing),
         };
     });
@@ -278,6 +370,16 @@ function checkout_borrowing(array $staff, array $borrowing): array
     if (!$items) {
         throw new FormError('This request has no equipment items.');
     }
+    // The desk confirms the student's identity and that each physical unit matches its asset tag.
+    if (input('identity_checked') !== '1') {
+        throw new FormError('Confirm that you checked the student\'s identity card against the request.');
+    }
+    $verified = array_map('strval', is_array($_POST['verified_items'] ?? null) ? $_POST['verified_items'] : []);
+    foreach ($items as $item) {
+        if (!in_array((string) $item['borrowing_item_id'], $verified, true)) {
+            throw new FormError('Verify every unit against its asset tag before checkout. ' . $item['asset_tag'] . ' is not verified.');
+        }
+    }
     foreach ($items as $item) {
         $unit = query("SELECT approval_status, service_status FROM equipment WHERE equipment_id = ? FOR UPDATE",
             [$item['equipment_id']])->fetch();
@@ -308,19 +410,73 @@ function checkout_borrowing(array $staff, array $borrowing): array
     return ['Equipment checkout recorded.', []];
 }
 
+// One item per request (kept for direct use); the desk form posts several items at once to inspect_borrowing_items().
 function inspect_borrowing_item(array $staff, array $borrowing): array
 {
     if ($borrowing['status'] !== 'ACTIVE') {
         throw new FormError('Only active borrowing records can be inspected for return.');
     }
-    $itemId = (int) input('borrowing_item_id');
     $condition = choice('return_condition', ['GOOD', 'MINOR_DAMAGE', 'SEVERE_DAMAGE', 'MISSING']);
     $note = field('inspection_note', 'Inspection note', 1000, $condition !== 'GOOD');
+    $remaining = record_item_inspection($staff, $borrowing, (int) input('borrowing_item_id'), $condition, $note);
+    return [$remaining ? 'Return inspection recorded. Other items remain active.' : 'Return inspection recorded and borrowing closed.', []];
+}
+
+// Full or partial return (FR304): every selected item gets a condition and, unless it is good, a note.
+// All selected items are saved together or, if any is invalid, none are.
+function inspect_borrowing_items(array $staff, array $borrowing): array
+{
+    if ($borrowing['status'] !== 'ACTIVE') {
+        throw new FormError('Only active borrowing records can be inspected for return.');
+    }
+    $posted = $_POST['items'] ?? null;
+    if (!is_array($posted)) {
+        throw new FormError('Select at least one returned or missing item to inspect.');
+    }
+    $chosen = [];
+    foreach ($posted as $itemId => $values) {
+        if (!is_array($values) || ($values['selected'] ?? '') !== '1') {
+            continue;
+        }
+        if (!ctype_digit((string) $itemId)) {
+            throw new FormError('Select valid borrowing items.');
+        }
+        $condition = $values['condition'] ?? '';
+        if (!is_string($condition) || !in_array($condition, ['GOOD', 'MINOR_DAMAGE', 'SEVERE_DAMAGE', 'MISSING'], true)) {
+            throw new FormError('Choose a return condition for every selected item.');
+        }
+        $note = trim(is_string($values['note'] ?? null) ? $values['note'] : '');
+        if (mb_strlen($note) > 1000) {
+            throw new FormError('Inspection notes must be 1000 characters or fewer.');
+        }
+        if ($condition !== 'GOOD' && $note === '') {
+            throw new FormError('Add an inspection note for every damaged or missing item.');
+        }
+        $chosen[(int) $itemId] = [$condition, $note];
+    }
+    if (!$chosen) {
+        throw new FormError('Select at least one returned or missing item to inspect.');
+    }
+    ksort($chosen);
+    $remaining = 0;
+    foreach ($chosen as $itemId => [$condition, $note]) {
+        $remaining = record_item_inspection($staff, $borrowing, $itemId, $condition, $note);
+    }
+    $count = count($chosen);
+    return [($count === 1 ? 'One item inspected.' : "$count items inspected.")
+        . ($remaining ? " $remaining item(s) are still on loan." : ' All items are accounted for, so the borrowing is closed.'), []];
+}
+
+// Records one inspection and its consequences, and returns how many items are still awaiting inspection.
+// Missing items get no return time; damaged or missing units leave service; violations go to Module 4.
+function record_item_inspection(array $staff, array $borrowing, int $itemId, string $condition, string $note): int
+{
     $item = query('SELECT i.*, e.asset_tag, e.service_status FROM borrowing_items i JOIN equipment e USING (equipment_id)
         WHERE i.borrowing_item_id = ? AND i.borrowing_id = ? FOR UPDATE', [$itemId, $borrowing['borrowing_id']])->fetch();
     if (!$item || !$item['pickup_at'] || $item['return_condition'] !== null) {
-        throw new FormError('This item is not awaiting a return inspection.');
+        throw new FormError('An item is not awaiting a return inspection. Reload the record and try again.');
     }
+    $note = $note === '' ? null : $note;
 
     if ($condition === 'MISSING') {
         query("UPDATE borrowing_items SET return_condition = 'MISSING', inspection_note = ? WHERE borrowing_item_id = ?",
@@ -337,7 +493,8 @@ function inspect_borrowing_item(array $staff, array $borrowing): array
     if ($condition !== 'GOOD') {
         create_equipment_violation((int) $borrowing['student_id'], $itemId, 'DAMAGE_LOSS', $condition, $item['asset_tag']);
     }
-    if ($condition !== 'MISSING' && $item['expected_return_at'] < date('Y-m-d H:i:s')) {
+    $late = $condition !== 'MISSING' && $item['expected_return_at'] < date('Y-m-d H:i:s');
+    if ($late) {
         create_equipment_violation((int) $borrowing['student_id'], $itemId, 'LATE_RETURN', 'LATE_RETURN', $item['asset_tag']);
     }
 
@@ -347,8 +504,9 @@ function inspect_borrowing_item(array $staff, array $borrowing): array
         query("UPDATE borrowings SET status = 'CLOSED' WHERE borrowing_id = ? AND status = 'ACTIVE'", [$borrowing['borrowing_id']]);
     }
     audit((int) $staff['user_id'], 'borrowing_items', $itemId, 'RETURN_INSPECTION',
-        $condition === 'MISSING' ? 'Recorded missing item ' . $item['asset_tag'] . '.' : 'Returned ' . $item['asset_tag'] . ' as ' . $condition . '.');
-    return [$remaining ? 'Return inspection recorded. Other items remain active.' : 'Return inspection recorded and borrowing closed.', []];
+        ($condition === 'MISSING' ? 'Recorded ' . $item['asset_tag'] . ' as missing.' : 'Returned ' . $item['asset_tag'] . ' as ' . label($condition) . ($late ? ', after its deadline.' : '.'))
+        . ($remaining === 0 ? ' Borrowing closed.' : ''));
+    return $remaining;
 }
 
 function create_equipment_violation(int $studentId, int $itemId, string $type, string $condition, string $assetTag): void
@@ -360,4 +518,106 @@ function create_equipment_violation(int $studentId, int $itemId, string $type, s
     query('INSERT INTO violations (user_id, borrowing_item_id, violation_type, occurred_at, description, source_reference)
         VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE violation_id = violation_id',
         [$studentId, $itemId, $type, date('Y-m-d H:i:s'), $description, 'BI-' . $itemId . '-' . $type]);
+}
+
+// Borrowing time of one item, in seconds: pickup to return for returned items, pickup to now for items still on
+// loan, and nothing for missing items (they have no return time) or items never collected.
+const BORROWED_SECONDS = "CASE WHEN i.pickup_at IS NULL OR i.return_condition = 'MISSING' THEN 0
+    WHEN i.returned_at IS NOT NULL THEN TIMESTAMPDIFF(SECOND, i.pickup_at, i.returned_at)
+    ELSE GREATEST(TIMESTAMPDIFF(SECOND, i.pickup_at, NOW()), 0) END";
+
+// The reporting period from a query string: whole days, at most two years, defaulting to the last 12 months.
+function report_period(array $source): array
+{
+    $defaultFrom = date('Y-m-01', strtotime('first day of -11 month'));
+    $defaultTo = date('Y-m-d');
+    $from = input('from', $source) ?: $defaultFrom;
+    $to = input('to', $source) ?: $defaultTo;
+    $valid = fn (string $day): bool => ($parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $day)) && $parsed->format('Y-m-d') === $day;
+    $error = '';
+    if (!$valid($from) || !$valid($to)) {
+        $error = 'Enter the reporting period as two valid dates.';
+    } elseif ($from > $to) {
+        $error = 'The start of the reporting period must be on or before its end.';
+    } elseif (strtotime($to) - strtotime($from) > 731 * 86400) {
+        $error = 'Choose a reporting period of up to two years.';
+    }
+    if ($error) {
+        [$from, $to] = [$defaultFrom, $defaultTo];
+    }
+    return ['from' => $from, 'to' => $to, 'end' => date('Y-m-d', strtotime($to . ' +1 day')), 'error' => $error];
+}
+
+// FR307 student dashboard data. Period figures cover requests made in [from, end); custody lists are as of now.
+function student_borrowing_report(int $studentId, array $period): array
+{
+    $range = [$studentId, $period['from'] . ' 00:00:00', $period['end'] . ' 00:00:00'];
+
+    // S1, single table: requests by status.
+    $byStatus = query('SELECT status, COUNT(*) AS requests FROM borrowings
+        WHERE student_id = ? AND created_at >= ? AND created_at < ? GROUP BY status ORDER BY requests DESC, status', $range)
+        ->fetchAll(PDO::FETCH_KEY_PAIR);
+
+    // S2, single table: requests made in each month of the period, with empty months shown as zero.
+    $months = [];
+    for ($month = date('Y-m', strtotime($period['from'])); $month <= date('Y-m', strtotime($period['to']));
+        $month = date('Y-m', strtotime($month . '-01 +1 month'))) {
+        $months[$month] = 0;
+    }
+    foreach (query("SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS requests FROM borrowings
+        WHERE student_id = ? AND created_at >= ? AND created_at < ? GROUP BY month", $range)->fetchAll() as $row) {
+        $months[$row['month']] = (int) $row['requests'];
+    }
+
+    // J3, join: items and borrowing hours per equipment category (COUNT and SUM).
+    $byCategory = query('SELECT m.category, COUNT(*) AS items, ROUND(SUM(' . BORROWED_SECONDS . ') / 3600, 2) AS hours
+        FROM borrowing_items i JOIN borrowings b ON b.borrowing_id = i.borrowing_id
+        JOIN equipment e ON e.equipment_id = i.equipment_id JOIN equipment_models m ON m.model_id = e.model_id
+        WHERE b.student_id = ? AND b.created_at >= ? AND b.created_at < ?
+        GROUP BY m.category ORDER BY hours DESC, items DESC, m.category', $range)->fetchAll();
+
+    // Totals for the period (COUNT and SUM over borrowings joined with their items).
+    $totals = query("SELECT COUNT(DISTINCT b.borrowing_id) AS requests, COUNT(i.borrowing_item_id) AS items,
+        COUNT(CASE WHEN i.pickup_at IS NOT NULL THEN 1 END) AS collected,
+        COALESCE(SUM(" . BORROWED_SECONDS . "), 0) / 3600 AS hours
+        FROM borrowings b JOIN borrowing_items i ON i.borrowing_id = b.borrowing_id
+        WHERE b.student_id = ? AND b.created_at >= ? AND b.created_at < ?", $range)->fetch();
+
+    // J1, join: every item in the student's custody now, with its deadline and home laboratory.
+    $custody = query("SELECT b.qr_reference, m.model_name, m.category, e.asset_tag, l.lab_name, i.pickup_at, i.expected_return_at,
+        TIMESTAMPDIFF(MINUTE, NOW(), i.expected_return_at) AS minutes_left
+        FROM borrowing_items i JOIN borrowings b ON b.borrowing_id = i.borrowing_id
+        JOIN equipment e ON e.equipment_id = i.equipment_id JOIN equipment_models m ON m.model_id = e.model_id
+        JOIN labs l ON l.lab_id = e.lab_id
+        WHERE b.student_id = ? AND b.status = 'ACTIVE' AND i.pickup_at IS NOT NULL AND i.return_condition IS NULL
+        ORDER BY i.expected_return_at, e.asset_tag", [$studentId])->fetchAll();
+
+    // J2, join: the overdue subset, with how long each item has been overdue.
+    $overdue = query("SELECT b.qr_reference, m.model_name, e.asset_tag, i.expected_return_at,
+        TIMESTAMPDIFF(MINUTE, i.expected_return_at, NOW()) AS minutes_overdue
+        FROM borrowing_items i JOIN borrowings b ON b.borrowing_id = i.borrowing_id
+        JOIN equipment e ON e.equipment_id = i.equipment_id JOIN equipment_models m ON m.model_id = e.model_id
+        WHERE b.student_id = ? AND b.status = 'ACTIVE' AND i.pickup_at IS NOT NULL AND i.return_condition IS NULL
+            AND i.expected_return_at < NOW()
+        ORDER BY minutes_overdue DESC, e.asset_tag", [$studentId])->fetchAll();
+
+    // J4, join: inspected items in the period, newest first, with their recorded condition (borrowing history).
+    $returns = query("SELECT b.qr_reference, m.model_name, e.asset_tag, i.pickup_at, i.returned_at, i.expected_return_at,
+        i.return_condition, ROUND((" . BORROWED_SECONDS . ") / 3600, 2) AS hours,
+        (i.returned_at IS NOT NULL AND i.returned_at > i.expected_return_at) AS late
+        FROM borrowing_items i JOIN borrowings b ON b.borrowing_id = i.borrowing_id
+        JOIN equipment e ON e.equipment_id = i.equipment_id JOIN equipment_models m ON m.model_id = e.model_id
+        WHERE b.student_id = ? AND b.created_at >= ? AND b.created_at < ? AND i.return_condition IS NOT NULL
+        ORDER BY COALESCE(i.returned_at, i.pickup_at) DESC LIMIT 10", $range)->fetchAll();
+
+    return compact('byStatus', 'months', 'byCategory', 'totals', 'custody', 'overdue', 'returns');
+}
+
+// A duration in minutes as "2 d 3 h", "4 h 10 min" or "25 min".
+function minutes_label(int $minutes): string
+{
+    $minutes = abs($minutes);
+    $days = intdiv($minutes, 1440);
+    $hours = intdiv($minutes % 1440, 60);
+    return $days ? "$days d $hours h" : ($hours ? "$hours h " . ($minutes % 60) . ' min' : ($minutes % 60) . ' min');
 }

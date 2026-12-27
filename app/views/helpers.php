@@ -183,13 +183,15 @@ function qr_code(string $url, string $reference, string $caption): void
     <figure class="qr-card">
         <canvas class="qr-canvas" data-qr="<?= e($url) ?>" hidden role="img" aria-label="<?= e('QR code for ' . $reference) ?>"></canvas>
         <figcaption><strong class="qr-reference"><?= e($reference) ?></strong><span><?= e($caption) ?></span></figcaption>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-qr-download="<?= e($reference) ?>" hidden>Download QR code</button>
     </figure>
     <script type="module" src="assets/qr.js"></script>
     <?php
 }
 
 // A bar chart drawn with meter elements (allowed by the page's content security policy) plus its data table.
-function report_chart(string $title, string $description, array $rows, string $valueLabel, string $empty, ?callable $format = null): void
+// With $chart set to 'bar' or 'line', public/assets/charts.js also draws the rows as an SVG chart with tooltips.
+function report_chart(string $title, string $description, array $rows, string $valueLabel, string $empty, ?callable $format = null, string $chart = ''): void
 {
     $format ??= fn ($value): string => (string) $value;
     $max = $rows ? max(array_map('floatval', $rows)) : 0;
@@ -200,6 +202,10 @@ function report_chart(string $title, string $description, array $rows, string $v
         <?php if (!$rows || $max <= 0): ?>
             <?php empty_state($empty); ?>
         <?php else: ?>
+            <?php if ($chart !== ''): ?>
+                <?php chart_canvas($chart, $title, array_map(fn ($name, $value): array => ['label' => (string) $name, 'value' => (float) $value,
+                    'text' => $format($value) . ' ' . strtolower($valueLabel), 'short' => $format($value)], array_keys($rows), $rows)); ?>
+            <?php endif ?>
             <ul>
                 <?php foreach ($rows as $name => $value): ?>
                     <li><span><?= e($name) ?></span><strong><?= e($format($value)) ?></strong>
@@ -214,4 +220,16 @@ function report_chart(string $title, string $description, array $rows, string $v
         <?php endif ?>
     </section>
     <?php
+}
+
+// The element charts.js draws into; $series is a list of label, value, text (tooltip) and short (bar-end label).
+function chart_canvas(string $type, string $title, array $series): void
+{
+    static $scriptAdded = false;
+    echo '<div class="chart-canvas" data-chart="' . e($type) . '" data-title="' . e($title) . '" data-series="'
+        . e(json_encode(array_values($series), JSON_THROW_ON_ERROR)) . '"></div>';
+    if (!$scriptAdded) {
+        echo '<script defer src="assets/charts.js"></script>';
+        $scriptAdded = true;
+    }
 }

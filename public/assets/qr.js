@@ -22,4 +22,20 @@ document.querySelectorAll('canvas[data-qr]').forEach((canvas) => {
     }
     canvas.dataset.drawn = '1';
     canvas.hidden = false;
+
+    // Save the drawn code as a PNG named after its reference, for printing or sharing.
+    const download = canvas.closest('.qr-card')?.querySelector('[data-qr-download]');
+    if (download && typeof canvas.toBlob === 'function') {
+        download.hidden = false;
+        download.addEventListener('click', () => canvas.toBlob((blob) => {
+            if (!blob) return;
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${download.dataset.qrDownload.replace(/[^A-Z0-9-]/gi, '')}.png`;
+            document.body.append(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }, 'image/png'));
+    }
 });

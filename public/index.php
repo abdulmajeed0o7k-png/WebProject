@@ -20,7 +20,7 @@ header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
 header('Referrer-Policy: same-origin');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+header("Content-Security-Policy: default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
 start_portal_session();
 
 $allRoles = array_keys(ROLES);
@@ -38,6 +38,7 @@ $routes = [
     'asset' => ['Equipment details', 'asset', $allRoles],
     'equipment' => ['Equipment borrowing', 'equipment', ['STUDENT', 'TECHNICAL_STAFF']],
     'loans' => ['Borrowing records', 'loans', ['STUDENT', 'TECHNICAL_STAFF']],
+    'borrowing-dashboard' => ['Borrowing dashboard', 'borrowing_dashboard', ['STUDENT']],
     'penalties' => ['Penalties', 'penalties', ['STUDENT', 'TECHNICAL_STAFF', 'SYSTEM_ADMIN', 'LAB_ADMIN']],
     'penalty-pdf' => ['Penalty document', '', ['STUDENT', ...PENALTY_STAFF]],
     'logout' => ['Sign out', '', $allRoles],
@@ -116,13 +117,12 @@ try {
                 })(),
                 'loans' => (function () use ($user): void {
                     if ($user['role'] === 'STUDENT') {
-                        if (input('action') === 'delete_cancelled') {
-                            delete_cancelled_borrowing($user);
-                        }
-                        if (input('action') === 'update_purpose') {
-                            update_borrowing_purpose($user);
-                        }
-                        cancel_borrowing($user);
+                        match (input('action')) {
+                            'delete_cancelled' => delete_cancelled_borrowing($user),
+                            'update_purpose' => update_borrowing_purpose($user),
+                            'cancel', '' => cancel_borrowing($user),
+                            default => throw new FormError('This borrowing action is not available.'),
+                        };
                     }
                     require_role($user, ['TECHNICAL_STAFF']);
                     manage_borrowing_record($user);

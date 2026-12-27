@@ -81,35 +81,36 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
 ?>
 <?php require __DIR__ . '/notice.php' ?>
 <?php if (!$staff && $clearance !== 'APPROVED'): ?>
-    <div class="notice notice-info"><?= icon('alert', 18) ?><span>
+    <div class="alert alert-info" role="status"><?= icon('alert', 18) ?><span>
         Approved borrowing clearance is required to submit a request.
         <a class="text-link" href="<?= e(page_url('clearance')) ?>">View clearance</a>
     </span></div>
 <?php endif ?>
 <?php if (!$reference): ?>
     <?php $categories = query('SELECT DISTINCT category FROM equipment_models ORDER BY category')->fetchAll(PDO::FETCH_COLUMN); ?>
-    <form method="get" action="index.php" class="panel catalogue-filters" id="catalogue-filters" role="search" aria-label="Equipment catalogue filters">
+    <form method="get" action="index.php" class="card catalogue-filters" id="catalogue-filters" role="search" aria-label="Equipment catalogue filters">
         <input type="hidden" name="page" value="equipment">
         <?php if (!$staff): ?>
             <fieldset class="date-picker">
                 <legend><?= icon('calendar', 18) ?> When do you need it?</legend>
                 <p class="field-help">Availability below updates for the times you choose.</p>
-                <div class="date-fields">
-                    <div><label for="start">Pickup</label><input type="datetime-local" id="start" name="start" value="<?= e(input('start', $_GET)) ?>" data-min-now></div>
-                    <div><label for="end">Return</label><input type="datetime-local" id="end" name="end" value="<?= e(input('end', $_GET)) ?>" data-min-now></div>
+                <div class="row g-3 date-fields">
+                    <div class="col-sm-6"><label class="form-label" for="start">Pickup</label><input class="form-control" type="datetime-local" id="start" name="start" value="<?= e(input('start', $_GET)) ?>" data-min-now></div>
+                    <div class="col-sm-6"><label class="form-label" for="end">Return</label><input class="form-control" type="datetime-local" id="end" name="end" value="<?= e(input('end', $_GET)) ?>" data-min-now
+                        data-after="start" data-after-message="The return time must be after the pickup time."></div>
                 </div>
             </fieldset>
         <?php endif ?>
-        <div class="filter-fields">
-            <div class="filter-search"><label for="q">Equipment or asset tag <span class="optional">Optional</span></label><input id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
-            <div><label for="category">Category</label><select id="category" name="category"><option value="">All categories</option>
+        <div class="row g-3 align-items-end filter-fields">
+            <div class="col-md-12 col-lg-4 filter-search"><label class="form-label" for="q">Equipment or asset tag <span class="optional">Optional</span></label><input class="form-control" id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
+            <div class="col-sm-6 col-lg-3"><label class="form-label" for="category">Category</label><select class="form-select" id="category" name="category"><option value="">All categories</option>
                 <?php foreach ($categories as $category): ?><option value="<?= e($category) ?>" <?= $category === input('category', $_GET) ? 'selected' : '' ?>><?= e($category) ?></option><?php endforeach ?>
             </select></div>
-            <div><label for="lab">Laboratory</label><select id="lab" name="lab"><option value="">All laboratories</option>
+            <div class="col-sm-6 col-lg-3"><label class="form-label" for="lab">Laboratory</label><select class="form-select" id="lab" name="lab"><option value="">All laboratories</option>
                 <?php foreach (active_labs() as $lab): ?><option value="<?= e($lab['lab_id']) ?>"
                     <?= (string) $lab['lab_id'] === input('lab', $_GET) ? 'selected' : '' ?>><?= e($lab['lab_name']) ?></option><?php endforeach ?>
             </select></div>
-            <button type="submit" class="button button-secondary filter-submit">Search</button>
+            <div class="col-lg-auto col-12 d-grid"><button type="submit" class="btn btn-outline-primary filter-submit">Search</button></div>
         </div>
     </form>
 <?php else: ?>
@@ -117,9 +118,9 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
 <?php endif ?>
 
 <div id="equipment-results">
-<?php if ($filterError): ?><p class="notice notice-error" role="alert"><?= icon('alert', 18) ?><span><?= e($filterError) ?></span></p><?php endif ?>
+<?php if ($filterError): ?><p class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span><?= e($filterError) ?></span></p><?php endif ?>
 <?php if ($restricted): ?>
-    <div class="notice notice-error" role="alert"><?= icon('alert', 18) ?><span>
+    <div class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span>
         An active laboratory restriction on your account prevents borrowing for these dates, so equipment cannot be selected.
         <a class="text-link" href="<?= e(page_url('penalties')) ?>">View penalties</a>
     </span></div>
@@ -127,7 +128,7 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
 
 <?php if ($reference): ?>
     <?php $row = $rows[0]; $unit = $row['unit']; ?>
-    <section class="section-block panel equipment-detail-page">
+    <section class="section-block card equipment-detail-page">
         <?php require __DIR__ . '/equipment_detail.php' ?>
     </section>
 <?php else: ?>
@@ -139,9 +140,9 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
                 <?php else: ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units') . '. Choose pickup and return times to confirm availability.') ?><?php endif ?></p>
         </div></div>
         <?php if (!$rows) empty_state('No equipment matches your search. Try changing a filter.'); ?>
-        <div class="equipment-grid">
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 row-cols-xxl-4 g-3 equipment-grid">
             <?php foreach ($rows as $index => $row): $unit = $row['unit']; $id = (string) $unit['equipment_id']; ?>
-                <article class="panel equipment-card is-<?= e($row['state']) ?>" aria-labelledby="unit-<?= e($id) ?>">
+                <div class="col"><article class="card h-100 equipment-card is-<?= e($row['state']) ?>" aria-labelledby="unit-<?= e($id) ?>">
                     <?php equipment_picture($row['photo'], $unit['model_name'], $index < 6) ?>
                     <div class="equipment-body">
                         <div class="equipment-status"><?= $row['badge'] ?></div>
@@ -165,10 +166,10 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
                                 </label>
                             <?php endif ?>
                             <?php if ($unit['qr_reference']): ?>
-                                <a class="button button-secondary details-button" data-dialog="details-<?= e($id) ?>"
+                                <a class="btn btn-outline-primary details-button" data-dialog="details-<?= e($id) ?>"
                                     href="<?= e(page_url('equipment', ['reference' => $unit['qr_reference']])) ?>">Equipment details</a>
                             <?php else: ?>
-                                <button type="button" class="button button-secondary details-button" data-dialog="details-<?= e($id) ?>">Equipment details</button>
+                                <button type="button" class="btn btn-outline-primary details-button" data-dialog="details-<?= e($id) ?>">Equipment details</button>
                             <?php endif ?>
                         </div>
                     </div>
@@ -179,26 +180,29 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
                         </div>
                         <?php require __DIR__ . '/equipment_detail.php' ?>
                     </dialog>
-                </article>
+                </article></div>
             <?php endforeach ?>
         </div>
     </section>
 
     <?php if (!$staff && $canSelect): ?>
         <?php $search = array_intersect_key($_GET, array_flip(['q', 'category', 'lab', 'start', 'end'])); ?>
-        <section class="section-block panel panel-padding form-panel request-panel" id="request-panel" aria-labelledby="request-heading">
+        <section class="section-block card card-body form-panel request-panel" id="request-panel" aria-labelledby="request-heading">
             <h2 id="request-heading">Confirm borrowing request</h2>
             <?php if ($canRequest): ?>
                 <p class="request-dates"><?= icon('calendar', 17) ?> <?= e(date_label($slot[0])) ?> to <?= e(date_label($slot[1])) ?></p>
                 <div class="selection-summary" hidden><p class="selection-count"></p><ul class="selection-list"></ul></div>
-                <form method="post" id="borrow-form" action="<?= e(page_url('equipment', $search)) ?>" class="stack-form">
+                <form method="post" id="borrow-form" action="<?= e(page_url('equipment', $search)) ?>" class="mt-3" data-once
+                    data-confirm="" data-confirm-title="Review your borrowing request" data-confirm-action="Confirm request" data-confirm-back="Make changes"
+                    data-period="<?= e(date_label($slot[0]) . ' to ' . date_label($slot[1])) ?>">
                     <?php csrf_field() ?>
                     <input type="hidden" name="start" value="<?= e(input('start', $_GET)) ?>">
                     <input type="hidden" name="end" value="<?= e(input('end', $_GET)) ?>">
-                    <label for="purpose">Purpose</label>
-                    <textarea id="purpose" name="purpose" rows="3" maxlength="500" required><?= e(input('purpose')) ?></textarea>
-                    <p class="field-help">Select between 1 and 10 units. Availability is checked again when you submit.</p>
-                    <div><button type="submit" class="button">Request equipment</button></div>
+                    <label class="form-label" for="purpose">Purpose</label>
+                    <textarea class="form-control" id="purpose" name="purpose" rows="3" maxlength="500" required
+                        placeholder="e.g. BCS3133 IoT mini project: sensor testing"><?= e(input('purpose')) ?></textarea>
+                    <p class="form-text mb-3">Select between 1 and 10 units. You can review the request before it is sent, and availability is checked again when you confirm.</p>
+                    <button type="submit" class="btn btn-primary">Review request</button>
                 </form>
             <?php elseif ($slot): ?>
                 <p class="request-hint"><?= icon('alert', 17) ?> None of the listed units are free for these dates. Try other pickup and return times.</p>
@@ -209,8 +213,9 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
         </section>
         <div class="selection-bar" hidden>
             <p><strong class="selection-total">0</strong> <span class="selection-noun">units selected</span></p>
-            <a class="button" href="#request-panel"><?= $canRequest ? 'Review request' : 'Choose dates' ?></a>
+            <a class="btn" href="#request-panel"><?= $canRequest ? 'Review request' : 'Choose dates' ?></a>
         </div>
     <?php endif ?>
 <?php endif ?>
 </div>
+<script defer src="assets/borrowing.js"></script>
