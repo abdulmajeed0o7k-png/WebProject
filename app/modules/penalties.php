@@ -1,7 +1,13 @@
 <?php
 declare(strict_types=1);
 
-function penalty_rows(array $user, string $reference = ''): array
+const VIOLATION_TYPES = ['LATE_RETURN', 'POLICY_BREACH', 'DAMAGE_LOSS'];
+// Penalty statuses a search accepts. OVERDUE is derived: an issued penalty that is unpaid after its due date.
+const PENALTY_FILTERS = ['ISSUED', 'OVERDUE', 'PAID', 'VOID'];
+const INCIDENT_FILTERS = ['OPEN', 'PENALIZED', 'DISMISSED'];
+
+// $search comes from penalty_filters(): a keyword, a status and a violation type (FR404 search).
+function penalty_rows(array $user, string $reference = '', array $search = []): array
 {
     $filters = [];
     $params = [];
@@ -13,10 +19,78 @@ function penalty_rows(array $user, string $reference = ''): array
         $filters[] = 'p.qr_reference = ?';
         $params[] = $reference;
     }
+    if (($search['q'] ?? '') !== '') {
+        $filters[] = '(p.qr_reference LIKE ? OR p.payment_receipt LIKE ? OR u.full_name LIKE ? OR u.university_id LIKE ? OR v.description LIKE ?)';
+        array_push($params, ...array_fill(0, 5, like_pattern($search['q'])));
+    }
+    $status = $search['status'] ?? '';
+    if ($status === 'OVERDUE') {
+        $filters[] = "p.status = 'ISSUED' AND p.due_date < CURDATE()";
+    } elseif ($status !== '') {
+        $filters[] = 'p.status = ?';
+        $params[] = $status;
+    }
+    if (($search['type'] ?? '') !== '') {
+        $filters[] = 'v.violation_type = ?';
+        $params[] = $search['type'];
+    }
     $where = $filters ? 'WHERE ' . implode(' AND ', $filters) : '';
     return query("SELECT p.*, v.violation_type, v.description, v.occurred_at, u.full_name, u.university_id
         FROM penalties p JOIN violations v USING (violation_id) JOIN users u USING (user_id)
         $where ORDER BY p.issued_at DESC, p.penalty_id DESC", $params)->fetchAll();
+}
+
+// Validated search fields from a query string. $prefix keeps the penalty and incident searches on one page apart.
+// A value outside its list is reported, never silently matched.
+function penalty_filters(array $source, array $statuses, string $prefix = ''): array
+{
+    $filters = ['q' => trim(mb_substr(input($prefix . 'q', $source), 0, 100)), 'status' => input($prefix . 'status', $source),
+        'type' => input($prefix . 'type', $source), 'error' => ''];
+    if ($filters['status'] !== '' && !in_array($filters['status'], $statuses, true)) {
+        $filters['status'] = '';
+        $filters['error'] = 'Choose a status from the list.';
+    }
+    if ($filters['type'] !== '' && !in_array($filters['type'], VIOLATION_TYPES, true)) {
+        $filters['type'] = '';
+        $filters['error'] = 'Choose a violation type from the list.';
+    }
+    return $filters;
+}
+
+// The incident register with its outcome, searched by student, description or reference, status and type.
+function incident_rows(array $search): array
+{
+    $filters = [];
+    $params = [];
+    if ($search['q'] !== '') {
+        $filters[] = '(u.full_name LIKE ? OR u.university_id LIKE ? OR v.description LIKE ? OR v.source_reference LIKE ?)';
+        array_push($params, ...array_fill(0, 4, like_pattern($search['q'])));
+    }
+    if ($search['status'] !== '') {
+        $filters[] = 'v.status = ?';
+        $params[] = $search['status'];
+    }
+    if ($search['type'] !== '') {
+        $filters[] = 'v.violation_type = ?';
+        $params[] = $search['type'];
+    }
+    $where = $filters ? 'WHERE ' . implode(' AND ', $filters) : '';
+    return query("SELECT v.*, u.full_name, u.university_id FROM violations v JOIN users u USING (user_id)
+        $where ORDER BY v.occurred_at DESC, v.violation_id DESC", $params)->fetchAll();
+}
+
+// A student's current demerit total: every penalty that is not void.
+function demerit_total(int $studentId): int
+{
+    return (int) query("SELECT COALESCE(SUM(p.demerit_points), 0) FROM penalties p
+        JOIN violations v USING (violation_id) WHERE v.user_id = ? AND p.status <> 'VOID'", [$studentId])->fetchColumn();
+}
+
+// The most severe enforcement Table 3 gives for a point total, for reports and the issue preview.
+function enforcement_label(int $points): string
+{
+    $rules = demerit_rules($points);
+    return $rules ? label($rules[0][0]) : 'No restriction';
 }
 
 function personal_restrictions(int $id): array
@@ -290,8 +364,7 @@ function demerit_rules(int $points): array
 
 function sync_demerit_restriction(int $studentId): void
 {
-    $points = (int) query("SELECT COALESCE(SUM(p.demerit_points), 0) FROM penalties p
-        JOIN violations v USING (violation_id) WHERE v.user_id = ? AND p.status <> 'VOID'", [$studentId])->fetchColumn();
+    $points = demerit_total($studentId);
     $rules = [];
     foreach (demerit_rules($points) as [$type, $length, $text]) {
         $rules[$type] = [$length, 'Demerit point total: ' . $points . '. ' . $text];

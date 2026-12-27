@@ -78,6 +78,6 @@ INSERT INTO violations (violation_id, user_id, borrowing_item_id, violation_type
 INSERT INTO penalties (penalty_id, violation_id, issued_by, issued_at, fine_amount, demerit_points, due_date, status, qr_reference, payment_receipt, paid_amount, paid_at)
 VALUES (1401, 1301, 201, @yesterday, 10.00, 15, DATE_ADD(@today, INTERVAL 7 DAY), 'PAID', 'PEN-DEMO-1401', 'REC-DEMO-1401', 10.00, NOW());
 INSERT INTO restrictions (user_id, restriction_type, start_date, reason)
-VALUES (101, 'WARNING', DATE(@yesterday), '15 recorded demerit points. Booking and borrowing remain available.');
+VALUES (101, 'WARNING', DATE(@yesterday), 'Demerit point total: 15. Warning: monitor laboratory conduct.');
 
 COMMIT;

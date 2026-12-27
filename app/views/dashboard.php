@@ -166,45 +166,71 @@ $tilePages = match ($role) {
 <?php endif ?>
 <?php if (in_array($role, ['TECHNICAL_STAFF', 'LAB_ADMIN'], true)): ?>
     <?php
-    // Module 4 reports (FR407). VOID records remain visible in history but do not contribute to issued
-    // fines, balances or restrictions. A verified payment stays in collections even if its penalty is voided later.
-    $penaltyReport = query("SELECT
-        COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount ELSE 0 END), 0) AS fines,
-        COALESCE(SUM(paid_amount), 0) AS collections,
-        COALESCE(SUM(CASE WHEN status = 'VOID' THEN paid_amount ELSE 0 END), 0) AS void_paid,
-        COALESCE(SUM(CASE WHEN status <> 'VOID' THEN fine_amount - paid_amount ELSE 0 END), 0) AS balance
-        FROM penalties")->fetch();
-    $violationTrend = query('SELECT violation_type, COUNT(*) AS total FROM violations GROUP BY violation_type ORDER BY total DESC')
-        ->fetchAll(PDO::FETCH_KEY_PAIR);
-    $penaltyStatus = query('SELECT status, COUNT(*) AS total FROM penalties GROUP BY status ORDER BY status')->fetchAll(PDO::FETCH_KEY_PAIR);
-    // Fines by violation type (penalties joined with violations, SUM) and fines issued per month over six months.
-    $finesByType = query("SELECT v.violation_type, SUM(p.fine_amount) AS fines FROM penalties p
-        JOIN violations v USING (violation_id) WHERE p.status <> 'VOID' GROUP BY v.violation_type ORDER BY fines DESC")
-        ->fetchAll(PDO::FETCH_KEY_PAIR);
-    $monthlyFines = [];
+    // Module 4 dashboard (FR407): enforcement and follow-up. Collection statistics for a chosen period
+    // are on Penalties > Reports, so no figure is calculated twice.
+    // Follow-up counts: overdue unpaid penalties (penalties, COUNT and SUM), incidents awaiting a decision
+    // (violations, COUNT) and students under an effective restriction other than a warning (restrictions, COUNT DISTINCT).
+    $followUp = query("SELECT COUNT(*) AS overdue, COALESCE(SUM(fine_amount), 0) AS overdue_amount
+        FROM penalties WHERE status = 'ISSUED' AND due_date < CURDATE()")->fetch();
+    $awaitingReview = (int) query("SELECT COUNT(*) FROM violations WHERE status = 'OPEN'")->fetchColumn();
+    $effective = "status = 'ACTIVE' AND start_date <= CURDATE() AND (end_date IS NULL OR end_date >= CURDATE())";
+    $restricted = (int) query("SELECT COUNT(DISTINCT user_id) FROM restrictions WHERE $effective AND restriction_type <> 'WARNING'")->fetchColumn();
+    // Violation trend: incidents recorded in each of the last six months (violations, COUNT).
+    $violationTrend = [];
     for ($i = 5; $i >= 0; $i--) {
-        $monthlyFines[date('Y-m', strtotime("first day of -$i month"))] = 0;
+        $violationTrend[date('Y-m', strtotime("first day of -$i month"))] = 0;
     }
-    foreach (query("SELECT DATE_FORMAT(issued_at, '%Y-%m') AS month, SUM(fine_amount) AS fines FROM penalties
-        WHERE status <> 'VOID' AND issued_at >= ? GROUP BY month", [array_key_first($monthlyFines) . '-01'])->fetchAll() as $row) {
-        $monthlyFines[$row['month']] = (float) $row['fines'];
+    foreach (query("SELECT DATE_FORMAT(occurred_at, '%Y-%m') AS month, COUNT(*) AS incidents FROM violations
+        WHERE occurred_at >= ? GROUP BY month", [array_key_first($violationTrend) . '-01'])->fetchAll() as $row) {
+        $violationTrend[$row['month']] = (int) $row['incidents'];
     }
-    $monthlyFines = array_combine(array_map(fn (string $month): string => date_label($month . '-01', 'M Y'), array_keys($monthlyFines)), $monthlyFines);
+    $violationTrend = array_combine(array_map(fn (string $month): string => date_label($month . '-01', 'M Y'), array_keys($violationTrend)), $violationTrend);
+    // Enforcement in force: students per effective restriction level (restrictions, COUNT).
+    $levelOrder = ['WARNING', 'BORROWING', 'BORROWING_AND_BOOKING', 'FACULTY_REVIEW', 'ALL_LAB'];
+    $levels = query("SELECT restriction_type, COUNT(DISTINCT user_id) AS students FROM restrictions WHERE $effective
+        GROUP BY restriction_type")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $levelRows = [];
+    foreach ($levelOrder as $level) {
+        if (isset($levels[$level])) {
+            $levelRows[label($level)] = (int) $levels[$level];
+        }
+    }
+    // Students with the most demerit points: non-void penalties joined with incidents and students (SUM and COUNT).
+    $topStudents = query("SELECT u.full_name, u.university_id, COUNT(*) AS penalties, SUM(p.demerit_points) AS points,
+        SUM(p.fine_amount - p.paid_amount) AS outstanding
+        FROM penalties p JOIN violations v ON v.violation_id = p.violation_id JOIN users u ON u.user_id = v.user_id
+        WHERE p.status <> 'VOID' GROUP BY u.user_id, u.full_name, u.university_id
+        ORDER BY points DESC, outstanding DESC, u.full_name LIMIT 5")->fetchAll();
     ?>
     <section class="section-block" aria-labelledby="penalty-reports-heading">
-        <div class="section-header"><div><h2 id="penalty-reports-heading">Penalty reports</h2>
-            <p>Issued fines, verified collections, outstanding balances and recorded violation trends.</p></div><a class="text-link" href="<?= e(page_url('penalties')) ?>">View penalty records</a></div>
+        <div class="section-header"><div><h2 id="penalty-reports-heading">Penalty enforcement</h2>
+            <p>Penalties to follow up, violation trends and the demerit enforcement currently in force.</p></div>
+            <a class="text-link" href="<?= e(page_url('penalties', $role === 'LAB_ADMIN' ? [] : ['view' => 'reports'])) ?>">Collection reports</a></div>
         <div class="stat-grid">
-            <?php stat_card('Issued fines', money($penaltyReport['fines']), 'Non-void penalty records', 'shield', 'gold'); ?>
-            <?php stat_card('Verified collections', money($penaltyReport['collections']),
-                $penaltyReport['void_paid'] > 0 ? 'Includes ' . money($penaltyReport['void_paid']) . ' paid on voided penalties' : 'Verified payment receipts', 'check', 'teal'); ?>
-            <?php stat_card('Outstanding balance', money($penaltyReport['balance']), 'Issued fines not yet paid', 'list', 'blue'); ?>
+            <?php stat_card('Overdue penalties', (int) $followUp['overdue'], money($followUp['overdue_amount']) . ' unpaid after the due date', 'alert', 'gold'); ?>
+            <?php stat_card('Incidents awaiting review', $awaitingReview, 'Open incidents without a decision', 'list', 'blue'); ?>
+            <?php stat_card('Students restricted', $restricted, 'Borrowing or facility privileges revoked', 'shield', 'teal'); ?>
         </div>
         <div class="report-grid">
-            <?php report_chart('Violation trends', 'All incident records grouped by violation type.', array_combine(array_map('label', array_keys($violationTrend)), $violationTrend), 'Incidents', 'No incidents are recorded.'); ?>
-            <?php report_chart('Penalty records by status', 'Penalty records grouped by their current financial status.', array_combine(array_map('label', array_keys($penaltyStatus)), $penaltyStatus), 'Penalties', 'No penalties are recorded.'); ?>
-            <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines have been issued.', fn ($value): string => money($value)); ?>
-            <?php report_chart('Monthly issued fines', 'Non-void fines issued in each of the last six months (penalties table).', $monthlyFines, 'Fines', 'No fines were issued in the last six months.', fn ($value): string => money($value)); ?>
+            <?php report_chart('Violation trend', 'Incidents recorded in each of the last six months (violations table, COUNT).', $violationTrend, 'Incidents', 'No incidents were recorded in the last six months.', null, 'line'); ?>
+            <?php report_chart('Enforcement in force', 'Students per current restriction level (restrictions table, COUNT).', $levelRows, 'Students', 'No restriction is currently in force.', null, 'bar'); ?>
+        </div>
+        <div class="card mt-3">
+            <div class="card-header"><h3 class="h6 mb-0">Highest demerit totals</h3>
+                <p class="small text-body-secondary mb-0">Non-void penalties joined with incidents and students. Enforcement follows Table 3 of the project brief.</p></div>
+            <?php if (!$topStudents): ?>
+                <?php empty_state('No student has demerit points.'); ?>
+            <?php else: ?>
+                <div class="table-wrap"><table class="table table-hover align-middle">
+                    <caption class="visually-hidden">Students with the highest demerit point totals</caption>
+                    <thead><tr><th scope="col">Student</th><th scope="col">Penalties</th><th scope="col">Points</th><th scope="col">Outstanding</th><th scope="col">Enforcement</th></tr></thead>
+                    <tbody><?php foreach ($topStudents as $row): ?>
+                        <tr><td><?= e($row['full_name']) ?><small><?= e($row['university_id']) ?></small></td>
+                            <td><?= e($row['penalties']) ?></td><td><strong><?= e($row['points']) ?></strong></td>
+                            <td class="nowrap"><?= e(money($row['outstanding'])) ?></td><td><?= e(enforcement_label((int) $row['points'])) ?></td></tr>
+                    <?php endforeach ?></tbody>
+                </table></div>
+            <?php endif ?>
         </div>
     </section>
 <?php endif ?>

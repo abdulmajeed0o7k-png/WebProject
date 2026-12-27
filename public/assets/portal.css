@@ -714,6 +714,8 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 }
 
 /* Penalties: numbered sections and one form per dialog. */
+/* position: relative keeps the absolutely positioned screen-reader labels inside the scrolling strip on narrow screens. */
+.step-tabs { position: relative; }
 .step-tabs a { gap: .5rem; }
 /* Step numbers are outlined squares in the tab's own colour; the only count is a filled amber pill. */
 .step-number { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; border: 1.5px solid currentColor; border-radius: 5px; font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -725,6 +727,8 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .button-quiet-danger:hover, .button-quiet-danger:active { background: var(--danger); border-color: var(--danger); color: #fff; }
 .row-note { color: var(--blue); }
 .record-form { max-width: 760px; }
+.search-summary { margin: 0 0 .6rem; color: var(--muted); font-size: .92rem; }
+.penalty-search .alert, .report-period + .alert { margin-bottom: 0; }
 .form-dialog { width: min(560px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 0; border: 0; border-radius: var(--radius); background: var(--surface); color: var(--ink); box-shadow: 0 24px 60px #0c2e3559; overflow: auto; overscroll-behavior: contain; }
 .form-dialog::backdrop { background: #0c2e3599; }
 .dialog-body { padding: 1.15rem 1.25rem 1.3rem; }
@@ -734,7 +738,7 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .points-line { padding: .7rem .9rem; border-radius: var(--radius-small); background: var(--teal-tint); color: var(--teal-dark); font-size: .92rem; }
 @media (max-width: 640px) {
     .form-dialog { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-radius: var(--radius) var(--radius) 0 0; }
-    .dialog-actions .button { width: 100%; }
+    .dialog-actions :is(.button, .btn) { width: 100%; }
 }
 
 /* 12. Print and motion ----------------------------------------------------------------- */
