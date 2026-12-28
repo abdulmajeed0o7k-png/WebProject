@@ -1,16 +1,14 @@
-// Module 4 (penalties) browser behaviour. Every rule here is also enforced on the server; the script only
-// explains problems before a form is sent and keeps searches quick to use.
+// Module 4 form checks. The server checks everything again.
 
 const DAY = 86400000;
 
-// Fine amounts: digits with up to two decimals. Leaving the field writes the amount as RM with two decimals.
 function formatMoney(field) {
     const value = field.value.trim();
     const valid = /^\d{1,8}(\.\d{1,2})?$/.test(value);
     field.setCustomValidity(value === '' || valid ? '' : 'Enter an amount such as 25 or 25.50, with up to two decimal places.');
     if (valid) {
         field.value = Number(value).toFixed(2);
-        // A payment must equal the fine: partial and excessive amounts are refused.
+        // Full payment only: the amount must equal the fine.
         const { expected } = field.dataset;
         if (expected !== undefined && field.value !== expected) {
             field.setCustomValidity(Number(value) < Number(expected)
@@ -21,13 +19,12 @@ function formatMoney(field) {
     return valid;
 }
 
-// Local calendar date of a yyyy-mm-dd value, so the comparison is not shifted by the time zone.
+// Build a local date, so the time zone cannot change the day.
 function localDate(value) {
     const [year, month, day] = value.split('-').map(Number);
     return new Date(year, month - 1, day);
 }
 
-// Payment due date: shows how long the student has to pay and refuses a date in the past.
 function describeDueDate(field) {
     const hint = document.getElementById(field.dataset.dueHint);
     if (!field.value) {
@@ -45,20 +42,17 @@ function describeDueDate(field) {
     }
 }
 
-// Incident times cannot be in the future. The page's max attribute was set when it loaded; this uses the current time.
 function checkNotFuture(field) {
     const chosen = field.value ? new Date(field.value) : null;
     field.setCustomValidity(chosen && chosen > new Date() ? 'Enter an incident time that is not in the future.' : '');
 }
 
-// Reporting period: the To date may not come before the From date.
 function checkPeriod(toField) {
     const fromField = document.getElementById(toField.dataset.notBefore);
     const invalid = fromField && fromField.value && toField.value && toField.value < fromField.value;
     toField.setCustomValidity(invalid ? 'The To date must be on or after the From date.' : '');
 }
 
-// Reporting period shortcuts fill both dates and reload the reports; choosing dates by hand stays possible.
 function choosePeriod(select) {
     const [from, to] = select.value.split('|');
     document.getElementById(select.dataset.periodFrom).value = from;
@@ -67,7 +61,6 @@ function choosePeriod(select) {
     select.form.requestSubmit();
 }
 
-// Characters left in a description.
 function countCharacters(area) {
     const output = document.getElementById(area.dataset.count);
     if (output) {
@@ -77,7 +70,6 @@ function countCharacters(area) {
     }
 }
 
-// Clearing a search removes only that form's fields and reloads the results.
 function clearSearch(form) {
     form.querySelectorAll('input[type="search"], select').forEach((field) => { field.value = ''; });
     form.requestSubmit();
@@ -85,7 +77,7 @@ function clearSearch(form) {
 
 document.querySelectorAll('[data-money]').forEach((field) => {
     field.addEventListener('blur', () => formatMoney(field));
-    // Typing clears the last message, so a corrected amount can be sent with Enter. The submit check still runs.
+    // Clear the old error while typing, so Enter can send the form.
     field.addEventListener('input', () => field.setCustomValidity(''));
 });
 document.querySelectorAll('[data-due-hint]').forEach((field) => {
@@ -105,13 +97,11 @@ document.querySelectorAll('[data-count]').forEach((area) => {
 document.querySelectorAll('[data-auto-submit]').forEach((select) => select.addEventListener('change', () => select.form.requestSubmit()));
 document.querySelectorAll('[data-clear-search]').forEach((button) => button.addEventListener('click', () => clearSearch(button.form)));
 
-// On a narrow screen the sections scroll sideways; start with the current one in view.
 document.querySelectorAll('.step-tabs .tab-selected').forEach((tab) => {
     const strip = tab.parentElement;
     strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
 });
 
-// Final checks before a penalty form is sent, and one submission per click.
 document.addEventListener('submit', (event) => {
     const form = event.target;
     if (form.method.toLowerCase() !== 'post') {
@@ -133,7 +123,7 @@ document.addEventListener('submit', (event) => {
     form.querySelectorAll('button[type="submit"]').forEach((button) => { button.disabled = true; });
 });
 
-// A page restored from the back-forward cache keeps its disabled buttons; make the forms usable again.
+// The Back button can restore a page with disabled buttons; enable them again.
 window.addEventListener('pageshow', (event) => {
     if (event.persisted) {
         document.querySelectorAll('form[data-sending]').forEach((form) => {

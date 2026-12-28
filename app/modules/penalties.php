@@ -2,16 +2,14 @@
 declare(strict_types=1);
 
 const VIOLATION_TYPES = ['LATE_RETURN', 'POLICY_BREACH', 'DAMAGE_LOSS'];
-// Penalty statuses a search accepts. OVERDUE is derived: see penalty_overdue().
 const PENALTY_FILTERS = ['ISSUED', 'OVERDUE', 'PAID', 'VOID'];
 const INCIDENT_FILTERS = ['OPEN', 'PENALIZED', 'DISMISSED'];
-// The proposal's sample restriction runs one semester from 28 Nov 2026 to 28 Feb 2027: three calendar months.
+// One semester is three months, as in the proposal's example (28 Nov to 28 Feb).
 const SEMESTER_MONTHS = 3;
-// A typing-error guard, not a tariff: no single laboratory item is worth more than this.
+// Highest fine in RM, to catch typing mistakes.
 const MAX_FINE = 50000;
 const MIN_DESCRIPTION = 10;
 
-// $search comes from penalty_filters(): a keyword, a status and a violation type (FR401 search).
 function penalty_rows(array $user, string $reference = '', array $search = []): array
 {
     $filters = [];
@@ -45,8 +43,6 @@ function penalty_rows(array $user, string $reference = '', array $search = []): 
         $where ORDER BY p.issued_at DESC, p.penalty_id DESC", $params)->fetchAll();
 }
 
-// Validated search fields from a query string, for the penalty search and the incident search.
-// A value outside its list is reported, never silently matched.
 function penalty_filters(array $source, array $statuses): array
 {
     $filters = ['q' => trim(mb_substr(input('q', $source), 0, 100)), 'status' => input('status', $source),
@@ -62,7 +58,6 @@ function penalty_filters(array $source, array $statuses): array
     return $filters;
 }
 
-// The incident register with its outcome, searched by student, description or reference, status and type.
 function incident_rows(array $search): array
 {
     $filters = [];
@@ -84,20 +79,19 @@ function incident_rows(array $search): array
         $where ORDER BY v.occurred_at DESC, v.violation_id DESC", $params)->fetchAll();
 }
 
-// An issued penalty whose fine is still unpaid after its due date. A penalty without a fine has nothing to pay.
+// Overdue: the fine is unpaid after its due date. A penalty of RM 0 is never overdue.
 function penalty_overdue(array $penalty): bool
 {
     return $penalty['status'] === 'ISSUED' && (float) $penalty['fine_amount'] > 0 && $penalty['due_date'] < date('Y-m-d');
 }
 
-// A student's current demerit total: every penalty that is not void.
+// Total points of a student. Void penalties do not count.
 function demerit_total(int $studentId): int
 {
     return (int) query("SELECT COALESCE(SUM(p.demerit_points), 0) FROM penalties p
         JOIN violations v USING (violation_id) WHERE v.user_id = ? AND p.status <> 'VOID'", [$studentId])->fetchColumn();
 }
 
-// The most severe enforcement Table 3 gives for a point total, for reports and the issue preview.
 function enforcement_label(int $points): string
 {
     $rules = demerit_rules($points);
@@ -113,8 +107,7 @@ function personal_restrictions(int $id): array
 
 function penalty_totals(array $penalties): array
 {
-    // Money that was verified as received stays counted after its penalty is voided: voiding cancels the
-    // fine and its points, not the payment. 'void_paid' is that money, so reports can show it separately.
+    // A payment stays counted after a void; 'void_paid' shows that part separately.
     $totals = ['fines' => 0, 'paid' => 0, 'balance' => 0, 'points' => 0, 'void_paid' => 0];
     foreach ($penalties as $penalty) {
         $totals['paid'] += $penalty['paid_amount'];
@@ -129,9 +122,6 @@ function penalty_totals(array $penalties): array
     return $totals;
 }
 
-// Module 4 administration (FR401-FR406). Penalty staff can record a manual
-// laboratory-policy incident; equipment damage, loss and late returns arrive
-// automatically from Module 3 as OPEN violations.
 function manage_penalties(array $staff): void
 {
     require_role($staff, PENALTY_STAFF);
@@ -149,9 +139,6 @@ function manage_penalties(array $staff): void
         };
     });
     set_flash($message);
-    // Payment and void forms live in Penalties and Payments or on a receipt page; return there.
-    // Issuing a penalty opens its QR receipt, ready for the student to scan. The other incident actions
-    // return to Review and Issue, the page's default section.
     $reference = input('reference', $_GET);
     if ($action === 'issue_penalty') {
         redirect('penalties', ['reference' => (string) query("SELECT qr_reference FROM penalties WHERE violation_id = ? AND status <> 'VOID'",
@@ -164,7 +151,6 @@ function manage_penalties(array $staff): void
     });
 }
 
-// A description another person can act on: a student reads it on the receipt, and it is the evidence for the penalty.
 function incident_description(): string
 {
     $description = field('description', 'Incident description', 2000);
@@ -195,9 +181,6 @@ function create_policy_incident(array $staff): string
     return 'Policy-breach incident recorded for review.';
 }
 
-// Corrects an incident before a penalty is issued. The violation type is fixed because it sets the
-// demerit points; the time can only change for a manually recorded incident, because equipment
-// incidents take theirs from the return inspection.
 function update_incident(array $staff): string
 {
     $violationId = (int) input('id');
@@ -256,7 +239,7 @@ function issue_penalty(array $staff): string
         throw new FormError('The payment due date must be today or later.');
     }
     $points = penalty_points($violation['violation_type']);
-    // A voided penalty stays as history; a replacement may be issued, but never a second active one.
+    // A void penalty can be replaced, but an incident has only one active penalty.
     if (query("SELECT 1 FROM penalties WHERE violation_id = ? AND status <> 'VOID' LIMIT 1", [$violationId])->fetchColumn()) {
         throw new FormError('This incident already has an active penalty.');
     }
@@ -293,14 +276,13 @@ function record_penalty_payment(array $staff): string
         throw new FormError('This penalty has no fine, so there is no payment to record.');
     }
     $receipt = strtoupper(field('payment_receipt', 'Payment receipt reference', 100));
-    // A payment receipt identifies the bursary transaction, so it can never be a penalty's own QR reference.
     if ($receipt === strtoupper($penalty['qr_reference'])) {
         throw new FormError('Enter the verified payment transaction reference, not the penalty reference.');
     }
     if (query('SELECT 1 FROM penalties WHERE qr_reference = ?', [$receipt])->fetch()) {
         throw new FormError('That is a penalty reference. Enter the verified payment transaction reference.');
     }
-    // Only a verified full payment is accepted (FR405): a partial or excessive amount is refused.
+    // Full payment only: the amount must equal the fine, compared in sen.
     $amount = input('paid_amount');
     if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/D', $amount)) {
         throw new FormError('Enter the amount received, with up to two decimal places.');
@@ -381,19 +363,8 @@ function void_penalty(array $staff): string
     return 'Penalty voided and the affected restriction recalculated.';
 }
 
-// The proposal defines the thresholds. A semester is SEMESTER_MONTHS calendar months,
-// because no institution-specific semester calendar is stored.
-//   0 points: no restriction          1-19: warning
-//   20-49: borrowing, one semester    50-79: borrowing and room booking, two semesters
-//   exactly 80: faculty confirmation required. The two-semester suspension stays in force while the
-//               faculty decides, so reaching 80 never lifts a suspension and never becomes permanent by itself.
-//   above 80: all laboratory privileges revoked for the remaining study duration (no end date).
-// Generated restrictions have an identifiable reason, so this function never changes a manual restriction.
-// When a recalculation keeps the same restriction type, its original dates are kept and only the
-// recorded point total is updated.
-// A suspension past its end date has been served: it is marked EXPIRED. A new penalty then starts a new one.
-// A correction never restarts a suspension: voiding a penalty, or replacing a voided one, restores the earlier
-// restriction with its original dates (see restore_restriction) and never brings a served one back.
+// Demerit levels: 1-19 warning; 20-49 no borrowing for one semester; 50-79 no borrowing or booking for two semesters;
+// exactly 80 also needs a faculty review; above 80 no lab access, with no end date.
 function demerit_rules(int $points): array
 {
     $twoSemesters = ['BORROWING_AND_BOOKING', '+' . (2 * SEMESTER_MONTHS) . ' months', 'Hardware borrowing and room booking revoked for two semesters.'];
@@ -408,10 +379,11 @@ function demerit_rules(int $points): array
     };
 }
 
-// $cause is NEW (a first penalty for an incident), VOID, or REPLACEMENT (a penalty for an incident whose earlier one was voided).
+// Updates the restriction after a NEW penalty, a VOID, or a REPLACEMENT for a void penalty.
+// The same level keeps its dates. Restrictions added by hand are never changed.
 function sync_demerit_restriction(int $studentId, string $cause): void
 {
-    // One recalculation at a time per student, so two staff members cannot both create a restriction.
+    // Lock the student, so two staff cannot create the same restriction.
     query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [$studentId]);
     $served = query("UPDATE restrictions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE'
         AND reason LIKE 'Demerit point total:%' AND end_date < CURDATE()", [$studentId])->rowCount() > 0
@@ -430,7 +402,7 @@ function sync_demerit_restriction(int $studentId, string $cause): void
     foreach ($active as $restriction) {
         $type = $restriction['restriction_type'];
         if ($cause === 'VOID' && $restriction['end_date'] !== null && !penalty_issued_since($studentId, $restriction['start_date'])) {
-            // The voided penalty started this suspension, so it ends here and its type is not applied again.
+            // The void penalty started this suspension, so it ends now.
             unset($rules[$type]);
         }
         if (isset($rules[$type])) {
@@ -457,8 +429,7 @@ function penalty_issued_since(int $studentId, string $date): bool
         WHERE v.user_id = ? AND p.status <> 'VOID' AND p.issued_at >= ? LIMIT 1", [$studentId, $date])->fetchColumn();
 }
 
-// For a correction: puts the student's latest generated restriction of this type back in force with its original dates.
-// Returns true when nothing more is needed, false when a new restriction must be created.
+// After a void or replacement, bring back the earlier restriction with its original dates.
 function restore_restriction(int $studentId, string $type, string $reason, string $cause): bool
 {
     $earlier = query("SELECT restriction_id, end_date, status FROM restrictions WHERE user_id = ? AND restriction_type = ?
@@ -470,6 +441,6 @@ function restore_restriction(int $studentId, string $type, string $reason, strin
         query("UPDATE restrictions SET status = 'ACTIVE', reason = ? WHERE restriction_id = ?", [$reason, $earlier['restriction_id']]);
         return true;
     }
-    // It has ended. A void adds nothing; a replacement starts a new suspension unless this one was served.
+    // It has ended: a void adds nothing, and a served suspension is not repeated.
     return $cause === 'VOID' || $earlier['status'] === 'EXPIRED';
 }

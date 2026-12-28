@@ -9,14 +9,11 @@ if ($reference !== '' && !$rows) {
     throw new HttpError('This penalty receipt could not be found.', 404);
 }
 
-// Penalty staff work in four sections, in the order of the work: incidents, review, penalties and payments, reports.
 $tabs = ['record' => 'Incidents', 'review' => 'Review and Issue', 'history' => 'Penalties and Payments', 'reports' => 'Reports'];
 $tab = $penaltyStaff ? (array_key_exists(input('view', $_GET), $tabs) ? input('view', $_GET) : 'review') : '';
-// After a failed submission, reopen the form that was being used so the error is next to it.
 $retry = $error !== '' ? input('action') . '-' . input('id') : '';
 
-// Open incidents with the student's current demerit total, so the issue form can preview the resulting enforcement,
-// and with the evidence Module 3 recorded at the return inspection (UC08).
+// Open incidents with the student's points and the return inspection details.
 $openIncidents = $penaltyStaff && !$reference ? query("SELECT v.*, u.full_name, u.university_id,
         (SELECT p.qr_reference FROM penalties p WHERE p.violation_id = v.violation_id AND p.status = 'VOID' ORDER BY p.penalty_id DESC LIMIT 1) AS voided_reference,
         (SELECT MAX(p.penalty_id) FROM penalties p WHERE p.violation_id = v.violation_id) AS penalty_id,
@@ -30,7 +27,6 @@ $openIncidents = $penaltyStaff && !$reference ? query("SELECT v.*, u.full_name, 
     LEFT JOIN equipment_models m ON m.model_id = e.model_id
     WHERE v.status = 'OPEN' ORDER BY v.occurred_at DESC, v.violation_id DESC")->fetchAll() : [];
 
-// Page heading and figure cards built from Bootstrap's grid, cards and utilities.
 $heading = $student ? ['My penalties', 'View your fines, demerit points and current laboratory restrictions.']
     : ($reportOnly ? ['Penalty reports', 'Issued fines, collections and violation statistics.']
         : ['Penalty Management', 'Record incidents, issue penalties and track payments.']);
@@ -48,7 +44,6 @@ $figures = function (array $cards): void { ?>
     </div>
 <?php };
 
-// One modal form. Its button and the form inside share an id so a failed submission can reopen it.
 $dialog = function (string $id, string $title, string $intro, callable $body) use ($retry, $error): void { ?>
     <dialog class="form-dialog" id="<?= e($id) ?>" aria-labelledby="<?= e($id) ?>-title"<?= $retry === $id ? ' data-reopen' : '' ?>>
         <div class="dialog-head modal-header"><h2 class="modal-title" id="<?= e($id) ?>-title"><?= e($title) ?></h2>
@@ -59,7 +54,6 @@ $dialog = function (string $id, string $title, string $intro, callable $body) us
 
 $searching = fn (array $filters): bool => $filters['q'] !== '' || $filters['status'] !== '' || $filters['type'] !== '';
 
-// A search form (GET). $results is the id of the section to show again when the search is lower on the page.
 $searchForm = function (string $id, array $filters, array $statuses, string $placeholder, string $caption, string $results = '') use ($tab, $searching): void { ?>
     <form method="get" action="index.php<?= $results !== '' ? '#' . e($results) : '' ?>" class="card card-body mb-3 penalty-search" id="<?= e($id) ?>" role="search" aria-label="<?= e($caption) ?>">
         <input type="hidden" name="page" value="penalties"><input type="hidden" name="view" value="<?= e($tab) ?>">
@@ -91,7 +85,6 @@ $searchForm = function (string $id, array $filters, array $statuses, string $pla
     </form>
 <?php };
 
-// The staff actions of one penalty with their dialogs, shared by the history table and the receipt page.
 $penaltyActions = function (array $row) use ($reference, $dialog): void { $id = (string) $row['penalty_id']; ?>
     <div class="row-actions d-flex flex-wrap gap-2">
         <?php $payable = $row['status'] === 'ISSUED' && (float) $row['fine_amount'] > 0; if ($payable): ?>
@@ -136,7 +129,6 @@ $penaltyActions = function (array $row) use ($reference, $dialog): void { $id = 
     <?php }); ?>
 <?php };
 
-// The penalty table is shared by the history section and the student view.
 $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There are no penalties on record.') use ($student, $penaltyActions): void { ?>
     <div class="card table-responsive table-wrap penalty-table">
         <?php if (!$rows) empty_state($empty); ?>
@@ -185,7 +177,6 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
                     <?php endforeach ?>
                 </div>
                 <?php
-                // Each line is a label, a value and an optional second line.
                 $lines = [
                     ['Student', $penalty['full_name'], $penalty['university_id']],
                     ['Violation', label($penalty['violation_type']), $penalty['description']],
@@ -218,9 +209,9 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
     <?php
     $restrictions = personal_restrictions((int) $user['user_id']);
     $points = (int) $totals['points'];
-    // The restriction in force, not only the one the point total suggests: a served suspension has ended.
+    // Show the restriction in force now: a high total may belong to a suspension that has ended.
     $inForce = $restrictions ? label($restrictions[0]['restriction_type']) : 'No restriction in force';
-    // Table 3 as four steps: lower bound, upper bound, name, effect.
+    // Demerit levels: from, below, name, effect.
     $steps = [
         [0, 20, 'Warning', 'Below 20 points'],
         [20, 50, 'No borrowing', '20 to 49 points, one semester'],
@@ -234,7 +225,6 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         <p class="alert alert-danger" role="status"><?= icon('alert', 18) ?><span><?= count($overdueRows) === 1 ? 'One penalty is' : count($overdueRows) . ' penalties are' ?> past the due date:
             <?= e(money(array_sum(array_column($overdueRows, 'fine_amount')))) ?> is unpaid.</span></p>
     <?php endif ?>
-    <?php // The student's standing leads the page: points, the step they are on, and what is restricted until when. ?>
     <div class="row g-3 mb-4 pb-2">
         <section class="col-lg-8" aria-label="Demerit standing"><div class="card h-100"><div class="card-body p-md-4">
             <div class="d-flex flex-wrap align-items-end gap-3 mb-4">
@@ -457,8 +447,7 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
 
     <?php else: ?>
         <?php
-        // Reporting period (UC09): optional From/To dates; with neither, every record is reported.
-        // Fines, the collection rate and balances follow the issue date, payments received the payment date and incidents the occurrence date.
+        // Fines are filtered by issue date, payments by payment date and incidents by the date they happened.
         $from = input('from', $_GET);
         $to = input('to', $_GET);
         $valid = fn (string $day): bool => ($parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $day)) && $parsed->format('Y-m-d') === $day;
@@ -484,29 +473,28 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         [$paid, $paidParams] = $within('paid_at');
         [$occurred, $occurredParams] = $within('occurred_at');
         [$joinedIssued] = $within('p.issued_at');
-        // 1. Collection of the fines issued in this period (penalties only, conditional SUM and COUNT).
+        // 1. Fines issued, balance and unpaid penalties.
         $report = query("SELECT COALESCE(SUM(fine_amount), 0) AS fines, COALESCE(SUM(fine_amount - paid_amount), 0) AS balance,
             COUNT(*) AS cases, COUNT(CASE WHEN status = 'ISSUED' AND fine_amount > 0 THEN 1 END) AS unpaid
             FROM penalties WHERE status <> 'VOID' AND $issued", $issuedParams)->fetch();
-        // Money received in this period, whenever its fine was issued. A payment counts even if its penalty was voided later.
-        // The dashboard shows the all-time total.
+        // Money received, including payments on penalties voided later.
         $payments = query("SELECT COALESCE(SUM(paid_amount), 0) AS received, COALESCE(SUM(CASE WHEN status = 'VOID' THEN paid_amount END), 0) AS voided
             FROM penalties WHERE paid_at IS NOT NULL AND $paid", $paidParams)->fetch();
-        // 2. Incidents by violation type (violations only, COUNT).
+        // 2. Number of incidents by violation type.
         $byType = query("SELECT violation_type, COUNT(*) AS total FROM violations WHERE $occurred
             GROUP BY violation_type ORDER BY total DESC", $occurredParams)->fetchAll(PDO::FETCH_KEY_PAIR);
-        // 3. Fines by violation type (penalties joined with violations, SUM).
+        // 3. Total fines by violation type.
         $finesByType = query("SELECT v.violation_type, SUM(p.fine_amount) AS fines FROM penalties p JOIN violations v USING (violation_id)
             WHERE p.status <> 'VOID' AND $joinedIssued GROUP BY v.violation_type ORDER BY fines DESC", $issuedParams)
             ->fetchAll(PDO::FETCH_KEY_PAIR);
-        // 4. Damage and loss fines by equipment category (penalties, violations, borrowing items, equipment and models).
+        // 4. Damage and loss fines by equipment category.
         $damageByCategory = query("SELECT m.category, SUM(p.fine_amount) AS fines FROM penalties p
             JOIN violations v ON v.violation_id = p.violation_id
             JOIN borrowing_items i ON i.borrowing_item_id = v.borrowing_item_id
             JOIN equipment e ON e.equipment_id = i.equipment_id JOIN equipment_models m ON m.model_id = e.model_id
             WHERE p.status <> 'VOID' AND v.violation_type = 'DAMAGE_LOSS' AND $joinedIssued
             GROUP BY m.category ORDER BY fines DESC, m.category", $issuedParams)->fetchAll(PDO::FETCH_KEY_PAIR);
-        // 5. Cases and fines issued per month, with the part collected and outstanding (penalties only, COUNT and SUM).
+        // 5. Cases, fines, collected and outstanding amounts by month.
         $months = query("SELECT DATE_FORMAT(issued_at, '%Y-%m') AS month, COUNT(*) AS cases, SUM(fine_amount) AS fines,
             SUM(paid_amount) AS collected, SUM(fine_amount - paid_amount) AS outstanding FROM penalties
             WHERE status <> 'VOID' AND $issued GROUP BY month ORDER BY month", $issuedParams)->fetchAll();
@@ -544,7 +532,7 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
             ? 'By payment date; includes ' . money($payments['voided']) . ' on penalties voided later' : 'By payment date, including penalties voided later', 'chart', 'teal'],
         ['Outstanding balance', money($report['balance']), $report['unpaid'] . ((int) $report['unpaid'] === 1 ? ' unpaid penalty' : ' unpaid penalties'), 'list', 'blue'],
     ]); ?>
-            <div class="report-grid mb-3">
+            <div class="report-grid penalty-reports mb-3">
                 <?php report_chart('Incidents by violation type', 'Incidents that occurred in this period (violations table, COUNT).', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'No incidents occurred in this period.', null, 'bar'); ?>
                 <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations, SUM).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines were issued in this period.', $moneyText, 'bar'); ?>
                 <?php report_chart('Damage and loss fines by equipment category', 'Penalties joined with violations, borrowed items, equipment units and models (SUM).', $damageByCategory, 'Fines', 'No damage or loss fines were issued in this period.', $moneyText, 'bar'); ?>
