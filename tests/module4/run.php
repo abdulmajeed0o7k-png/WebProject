@@ -160,7 +160,7 @@ function expect(bool $condition, string $message): void
 }
 function page_error(array $response): string
 {
-    return preg_match('/notice notice-error"[^>]*>.*?<span>([^<]+)<\/span>/s', $response['body'], $m) ? trim(html_entity_decode($m[1])) : '';
+    return preg_match('/(?:notice notice-error|alert alert-danger)"[^>]*>.*?<span>([^<]+)<\/span>/s', $response['body'], $m) ? trim(html_entity_decode($m[1])) : '';
 }
 function status_is(array $response, int $status, string $what): void
 {
@@ -228,7 +228,7 @@ function try_book(Browser $student, int $space, array $slot): array
 }
 function stat_value(string $body, string $label): string
 {
-    return preg_match('/<h3>' . preg_quote($label, '/') . '<\/h3><strong>([^<]*)<\/strong>/', $body, $m) ? html_entity_decode($m[1]) : '';
+    return preg_match('/<h3(?: class="[^"]*")?>' . preg_quote($label, '/') . '<\/h3><strong>([^<]*)<\/strong>/', $body, $m) ? html_entity_decode($m[1]) : '';
 }
 function money_text(float|string $amount): string
 {
@@ -436,27 +436,30 @@ check('P04', 'FR402', 'Students see only their own receipts', function () use ($
     expect($owner->get('penalty-pdf', ['reference' => $noticeRef])['status'] === 200, 'The owner cannot open the PDF');
     return 'other student 404 (page and PDF); owner sees 15 points and the PDF';
 });
-check('P05', 'FR403', 'Recording a verified payment', function () use ($staff, $pdo, &$manualId, &$noticeRef): string {
+check('P05', 'FR405', 'Recording a verified payment', function () use ($staff, $pdo, &$manualId, &$noticeRef): string {
     $penalty = penalty_for($pdo, $manualId);
     $id = (string) $penalty['penalty_id'];
     $staff->get('penalties', ['view' => 'history']);
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => strtolower($noticeRef)], ['view' => 'history']), 422, 'Penalty reference as receipt');
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'REC-DEMO-1401'], ['view' => 'history']), 422, 'Duplicate receipt');
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'bursary-qa4-0001'], ['view' => 'history']), 303, 'Payment');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => strtolower($noticeRef), 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Penalty reference as receipt');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'REC-DEMO-1401', 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Duplicate receipt');
+    foreach (['10.00' => 'Partial payment', '30.51' => 'Excessive payment', '' => 'Missing amount'] as $amount => $case) {
+        status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'BURSARY-QA4-0001', 'paid_amount' => (string) $amount], ['view' => 'history']), 422, $case);
+    }
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'bursary-qa4-0001', 'paid_amount' => '30.50'], ['view' => 'history']), 303, 'Payment');
     $paid = penalty_for($pdo, $manualId);
     expect($paid['status'] === 'PAID' && $paid['payment_receipt'] === 'BURSARY-QA4-0001' && $paid['paid_amount'] === $paid['fine_amount'] && $paid['paid_at'], 'Payment not stored');
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'BURSARY-QA4-0002'], ['view' => 'history']), 422, 'Second payment');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'BURSARY-QA4-0002', 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Second payment');
     expect((int) $paid['demerit_points'] === 15, 'Paying changed the points');
-    return 'PAID with BURSARY-QA4-0001 (RM 30.50); own reference, duplicate and second payment refused';
+    return 'PAID with BURSARY-QA4-0001 (RM 30.50); own reference, duplicate, partial, excessive and second payment refused';
 });
 
 // Demerit thresholds (Table 3) -----------------------------------------------------------------------------------
-check('D01', 'FR405', 'Threshold rules at every boundary', function (): string {
+check('D01', 'FR403', 'Threshold rules at every boundary', function (): string {
     require_once dirname(__DIR__, 2) . '/app/modules/penalties.php';
     $expected = [0 => [], 1 => ['WARNING'], 15 => ['WARNING'], 19 => ['WARNING'], 20 => ['BORROWING'], 49 => ['BORROWING'],
         50 => ['BORROWING_AND_BOOKING'], 79 => ['BORROWING_AND_BOOKING'], 80 => ['BORROWING_AND_BOOKING', 'FACULTY_REVIEW'],
         81 => ['ALL_LAB'], 200 => ['ALL_LAB']];
-    $lengths = ['BORROWING' => '+6 months', 'BORROWING_AND_BOOKING' => '+12 months'];
+    $lengths = ['BORROWING' => '+3 months', 'BORROWING_AND_BOOKING' => '+6 months'];
     foreach ($expected as $points => $types) {
         $rules = demerit_rules($points);
         expect(array_column($rules, 0) === $types, "$points points gave " . implode(',', array_column($rules, 0)));
@@ -480,18 +483,18 @@ $step = function (string $type, array $expect, string $note) use ($staff, $pdo, 
     expect($types === $wanted, "At $points points the restrictions are [" . implode(', ', $types) . '], expected [' . implode(', ', $wanted) . ']');
     return "$points: " . implode('+', $types);
 };
-check('D02', 'FR405', 'Restrictions follow the accumulated points', function () use ($step, $pdo): string {
+check('D02', 'FR404', 'Restrictions follow the accumulated points', function () use ($step, $pdo): string {
     $trail = [];
     $trail[] = $step('LATE_RETURN', ['WARNING'], 'late 1');
     $trail[] = $step('LATE_RETURN', ['BORROWING'], 'late 2');
     $trail[] = $step('POLICY_BREACH', ['BORROWING'], 'policy 1');
     $restriction = row($pdo, "SELECT restriction_id, end_date FROM restrictions WHERE user_id = 941 AND status = 'ACTIVE' AND restriction_type = 'BORROWING'");
     $trail[] = $step('POLICY_BREACH', ['BORROWING_AND_BOOKING'], 'policy 2');
-    expect($restriction['end_date'] === date('Y-m-d', strtotime('+6 months')), 'One semester is not six months');
+    expect($restriction['end_date'] === date('Y-m-d', strtotime('+3 months')), 'One semester is not three months');
     expect(value($pdo, 'SELECT status FROM restrictions WHERE restriction_id = ?', [$restriction['restriction_id']]) === 'LIFTED', 'The lower restriction was not replaced');
     return implode(' → ', $trail) . ' (the warning is lifted when borrowing is revoked)';
 });
-check('D03', 'FR406', 'Borrowing and booking are blocked at 50 points, including at the desk', function () use ($threshold, $staff, $pdo): string {
+check('D03', 'FR404', 'Borrowing and booking are blocked at 50 points, including at the desk', function () use ($threshold, $staff, $pdo): string {
     status_is(try_borrow($threshold, 971, future_slot(5)), 422, 'Borrowing request at 50 points');
     $booking = try_book($threshold, 702, future_slot(6));
     status_is($booking, 422, 'Room booking at 50 points');
@@ -507,12 +510,12 @@ check('D03', 'FR406', 'Borrowing and booking are blocked at 50 points, including
     expect(str_contains(page_error($checkout), 'penalty restriction'), 'Unexpected message: ' . page_error($checkout));
     return 'borrowing request, room booking and desk checkout refused';
 });
-check('D04', 'FR405', 'Exactly 80 points keeps the suspension and asks for faculty review', function () use ($step): string {
+check('D04', 'FR404', 'Exactly 80 points keeps the suspension and asks for faculty review', function () use ($step): string {
     $trail = [$step('DAMAGE_LOSS', ['BORROWING_AND_BOOKING'], 'damage 1')];
     $trail[] = $step('LATE_RETURN', ['BORROWING_AND_BOOKING', 'FACULTY_REVIEW'], 'late 3');
     return implode(' → ', $trail);
 });
-check('D05', 'FR405', 'Above 80 points revokes all laboratory privileges for the study duration', function () use ($step, $threshold, $pdo): string {
+check('D05', 'FR404', 'Above 80 points revokes all laboratory privileges for the study duration', function () use ($step, $threshold, $pdo): string {
     $trail = $step('POLICY_BREACH', ['ALL_LAB'], 'policy 3');
     expect(value($pdo, "SELECT end_date FROM restrictions WHERE user_id = 941 AND status = 'ACTIVE' AND restriction_type = 'ALL_LAB'") === null, 'ALL_LAB has an end date');
     // Check-in is refused too.
@@ -525,7 +528,7 @@ check('D05', 'FR405', 'Above 80 points revokes all laboratory privileges for the
     expect(str_contains($page, 'All lab privileges restricted') && stat_value($page, 'Demerit points') === '95', 'The student page does not show the revocation and 95 points');
     return "$trail; no end date; check-in refused; shown to the student";
 });
-check('D06', 'FR404', 'Voiding a penalty recalculates the restrictions without leaving a wrong one', function () use ($staff, $pdo, &$thresholdPenalties): string {
+check('D06', 'FR406', 'Voiding a penalty recalculates the restrictions without leaving a wrong one', function () use ($staff, $pdo, &$thresholdPenalties): string {
     $last = (string) end($thresholdPenalties);
     $staff->get('penalties', ['view' => 'history']);
     status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => $last, 'void_reason' => 'QA: wrong student identified.'], ['view' => 'history']), 303, 'Void');
@@ -540,7 +543,7 @@ check('D06', 'FR404', 'Voiding a penalty recalculates the restrictions without l
     expect($voided['status'] === 'VOID' && $voided['void_reason'] && $voided['voided_at'], 'Void not recorded');
     return '95 → 80 (review again) → 20 points (borrowing only); voided rows kept with reason';
 });
-check('D07', 'FR404', 'A voided incident reopens and its replacement penalty is linked', function () use ($staff, $pdo, &$thresholdPenalties): string {
+check('D07', 'FR406', 'A voided incident reopens and its replacement penalty is linked', function () use ($staff, $pdo, &$thresholdPenalties): string {
     $last = (int) end($thresholdPenalties);
     $violation = (int) value($pdo, 'SELECT violation_id FROM penalties WHERE penalty_id = ?', [$last]);
     expect(value($pdo, 'SELECT status FROM violations WHERE violation_id = ?', [$violation]) === 'OPEN', 'The incident did not reopen');
@@ -555,9 +558,34 @@ check('D07', 'FR404', 'A voided incident reopens and its replacement penalty is 
     return 'reopened, replacement issued, voided record kept, audit links them; 35 points → borrowing';
 });
 
+check('D08', 'FR404', 'A new penalty restricts again after a served suspension; a void does not', function () use ($staff, $pdo): string {
+    $first = fixture_incident($pdo, 944, 'DAMAGE_LOSS', 'QA served suspension 1');
+    status_is(issue($staff, $first, '5.00'), 303, 'First');
+    $pdo->exec("UPDATE restrictions SET start_date = CURDATE() - INTERVAL 100 DAY, end_date = CURDATE() - INTERVAL 5 DAY WHERE user_id = 944");
+    expect(active_types($pdo, 944) === [], 'The suspension has not ended');
+    $second = fixture_incident($pdo, 944, 'LATE_RETURN', 'QA served suspension 2');
+    status_is(issue($staff, $second, '5.00'), 303, 'Second');
+    expect(active_types($pdo, 944) === ['BORROWING'], 'No restriction after a new penalty: ' . implode(', ', active_types($pdo, 944)));
+    expect((int) value($pdo, "SELECT COUNT(*) FROM restrictions WHERE user_id = 944 AND status = 'EXPIRED'") === 1, 'The served restriction is not marked expired');
+    $pdo->exec("UPDATE restrictions SET start_date = CURDATE() - INTERVAL 100 DAY, end_date = CURDATE() - INTERVAL 1 DAY WHERE user_id = 944 AND status = 'ACTIVE'");
+    foreach ([$second, $first] as $incident) {
+        status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => (string) penalty_for($pdo, $incident)['penalty_id'], 'void_reason' => 'QA: correction.'], ['view' => 'history']), 303, 'Void');
+        expect(active_types($pdo, 944) === [], 'Voiding brought back a served suspension');
+    }
+    $pdo->exec("DELETE FROM penalties WHERE violation_id IN ($first, $second)");
+    $pdo->exec("DELETE FROM violations WHERE violation_id IN ($first, $second)");
+    $pdo->exec('DELETE FROM restrictions WHERE user_id = 944');
+    return '20 points served, then 30 points: borrowing revoked again; voiding afterwards adds nothing';
+});
+check('D09', 'UC08', 'Review shows the return inspection evidence', function () use ($staff): string {
+    $page = $staff->get('penalties', ['view' => 'review'])['body'];
+    expect(str_contains($page, 'Controller casing scratched.') && str_contains($page, 'FK-VR-002') && str_contains($page, 'BR-DEMO-1102'), 'Evidence missing');
+    return 'asset tag, borrowing reference, condition and inspection note';
+});
+
 // Integration with Module 3 ----------------------------------------------------------------------------------------
 $lateDamage = [];
-check('I01', 'FR304', 'A late, damaged return creates late-return and damage incidents', function () use ($staff, $pdo, &$lateDamage): string {
+check('I01', 'FR305', 'A late, damaged return creates late-return and damage incidents', function () use ($staff, $pdo, &$lateDamage): string {
     // An active loan collected two days ago that was due yesterday.
     $pdo->exec("INSERT INTO borrowings (borrowing_id, student_id, requested_start_at, requested_end_at, purpose, status, qr_reference)
         VALUES (9420, 942, NOW() - INTERVAL 2 DAY, NOW() - INTERVAL 1 DAY, 'QA overdue loan', 'ACTIVE', 'BR-QA4-9420')");
@@ -575,7 +603,7 @@ check('I01', 'FR304', 'A late, damaged return creates late-return and damage inc
     $lateDamage = array_column($found, 'violation_id');
     return 'damaged and late item → damage + late return; missing item → damage only (no late return)';
 });
-check('I02', 'FR405', 'Penalties for Module 3 incidents carry 10 and 20 points and restrict borrowing', function () use ($staff, $integration, $pdo, &$lateDamage): string {
+check('I02', 'FR403', 'Penalties for Module 3 incidents carry 10 and 20 points and restrict borrowing', function () use ($staff, $integration, $pdo, &$lateDamage): string {
     foreach ($lateDamage as $id) {
         status_is(issue($staff, (int) $id, '40.00'), 303, "Issue for incident $id");
     }
@@ -585,7 +613,7 @@ check('I02', 'FR405', 'Penalties for Module 3 incidents carry 10 and 20 points a
     return 'damage 20, late 10, missing 20 = 50 points: borrowing and booking revoked';
 })
 ;
-check('I03', 'FR406', 'The restriction is visible when the student borrows', function () use ($integration, $pdo): string {
+check('I03', 'FR404', 'The restriction is visible when the student borrows', function () use ($integration, $pdo): string {
     // 50 points is BORROWING_AND_BOOKING: the catalogue explains it and the request is refused.
     $types = active_types($pdo, 942);
     $response = try_borrow($integration, 974, future_slot(4));
@@ -594,11 +622,11 @@ check('I03', 'FR406', 'The restriction is visible when the student borrows', fun
 });
 
 // Payment accounting --------------------------------------------------------------------------------------------
-check('M01', 'FR403', 'Voiding a paid penalty keeps its payment in collections only', function () use ($staff, $pdo): string {
+check('M01', 'FR405', 'Voiding a paid penalty keeps its payment in collections only', function () use ($staff, $pdo): string {
     $id = fixture_incident($pdo, 944, 'POLICY_BREACH', 'QA payment accounting');
     status_is(issue($staff, $id, '20.00'), 303, 'Issue');
     $penalty = penalty_for($pdo, $id);
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id'], 'payment_receipt' => 'BURSARY-QA4-0100'], ['view' => 'history']), 303, 'Pay');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id'], 'payment_receipt' => 'BURSARY-QA4-0100', 'paid_amount' => '20.00'], ['view' => 'history']), 303, 'Pay');
     status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => (string) $penalty['penalty_id'], 'void_reason' => 'QA: issued to the wrong account.'], ['view' => 'history']), 303, 'Void');
     $void = penalty_for($pdo, $id);
     expect($void['status'] === 'VOID' && (float) $void['paid_amount'] === 20.0 && $void['payment_receipt'] === 'BURSARY-QA4-0100', 'Payment not kept on the voided record');
@@ -615,7 +643,7 @@ check('M01', 'FR403', 'Voiding a paid penalty keeps its payment in collections o
 });
 
 // Search ------------------------------------------------------------------------------------------------------------
-check('S01', 'FR404', 'Penalty search by keyword, status and type', function () use ($staff, $pdo, &$noticeRef): string {
+check('S01', 'FR401', 'Penalty search by keyword, status and type', function () use ($staff, $pdo, &$noticeRef): string {
     $byId = $staff->get('penalties', ['view' => 'history', 'q' => 'QA4002'])['body'];
     expect(str_contains($byId, '3 matching penalties'), 'Search by university ID');
     $byRef = $staff->get('penalties', ['view' => 'history', 'q' => strtolower(substr($noticeRef, 3, 8))])['body'];
@@ -637,7 +665,7 @@ check('S01', 'FR404', 'Penalty search by keyword, status and type', function () 
     expect(str_contains($literal, 'QA Payment Student 50%_') && str_contains($wild, 'No penalties match'), 'LIKE wildcards are not literal');
     return 'university ID, reference fragment, payment receipt, VOID and OVERDUE status, type + keyword; invalid status reported; % and _ literal';
 });
-check('S02', 'FR404', 'Incident register search', function () use ($staff, $pdo): string {
+check('S02', 'FR401', 'Incident register search', function () use ($staff, $pdo): string {
     $open = (int) value($pdo, "SELECT COUNT(*) FROM violations WHERE status = 'OPEN'");
     $page = $staff->get('penalties', ['view' => 'history', 'istatus' => 'OPEN'])['body'];
     expect(str_contains($page, "$open matching incident"), "OPEN filter (expected $open)");
@@ -667,6 +695,10 @@ check('R01', 'FR407', 'Reports use SQL totals, a period filter and drawn charts'
     expect(stat_value($future, 'Issued fines') === 'RM 0.00', 'A future period still shows fines');
     $bad = $staff->get('penalties', ['view' => 'reports', 'from' => '2027-02-01', 'to' => '2027-01-01'])['body'];
     expect(str_contains($bad, 'Choose a valid reporting period'), 'A reversed period is not reported');
+    $month = row($pdo, "SELECT COUNT(*) AS cases, SUM(fine_amount) AS fines, SUM(paid_amount) AS collected, SUM(fine_amount - paid_amount) AS outstanding
+        FROM penalties WHERE status <> 'VOID' AND DATE_FORMAT(issued_at, '%Y-%m') = '" . date('Y-m') . "'");
+    expect((bool) preg_match('/<td>' . $month['cases'] . '<\/td><td>' . preg_quote(money_text($month['fines']), '/') . '<\/td>\s*<td>' . preg_quote(money_text($month['collected']), '/')
+        . '<\/td><td>' . preg_quote(money_text($month['outstanding']), '/') . '<\/td>/', $page), 'The monthly table differs from SQL');
     return count($categories) . ' damage categories match SQL; future period RM 0.00; reversed period reported';
 });
 check('R02', 'FR407', 'The staff dashboard shows enforcement figures from SQL', function () use ($staff, $labAdmin, $pdo): string {

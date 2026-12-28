@@ -5,8 +5,10 @@ const VIOLATION_TYPES = ['LATE_RETURN', 'POLICY_BREACH', 'DAMAGE_LOSS'];
 // Penalty statuses a search accepts. OVERDUE is derived: an issued penalty that is unpaid after its due date.
 const PENALTY_FILTERS = ['ISSUED', 'OVERDUE', 'PAID', 'VOID'];
 const INCIDENT_FILTERS = ['OPEN', 'PENALIZED', 'DISMISSED'];
+// The proposal's sample restriction runs one semester from 28 Nov 2026 to 28 Feb 2027: three calendar months.
+const SEMESTER_MONTHS = 3;
 
-// $search comes from penalty_filters(): a keyword, a status and a violation type (FR404 search).
+// $search comes from penalty_filters(): a keyword, a status and a violation type (FR401 search).
 function penalty_rows(array $user, string $reference = '', array $search = []): array
 {
     $filters = [];
@@ -268,6 +270,16 @@ function record_penalty_payment(array $staff): string
     if (query('SELECT 1 FROM penalties WHERE qr_reference = ?', [$receipt])->fetch()) {
         throw new FormError('That is a penalty reference. Enter the verified payment transaction reference.');
     }
+    // Only a verified full payment is accepted (FR405): a partial or excessive amount is refused.
+    $amount = input('paid_amount');
+    if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/D', $amount)) {
+        throw new FormError('Enter the amount received, with up to two decimal places.');
+    }
+    $difference = (int) round((float) $amount * 100) - (int) round((float) $penalty['fine_amount'] * 100);
+    if ($difference !== 0) {
+        throw new FormError(($difference < 0 ? 'Partial payments are not accepted.' : 'The amount is more than the fine.')
+            . ' The full payment for this penalty is ' . money($penalty['fine_amount']) . '.');
+    }
     try {
         query("UPDATE penalties SET status = 'PAID', payment_receipt = ?, paid_amount = fine_amount, paid_at = NOW()
             WHERE penalty_id = ? AND status = 'ISSUED'", [$receipt, $penaltyId]);
@@ -333,13 +345,13 @@ function void_penalty(array $staff): string
     }
     query("UPDATE penalties SET status = 'VOID', void_reason = ?, voided_at = NOW() WHERE penalty_id = ?", [$reason, $penaltyId]);
     query("UPDATE violations SET status = 'OPEN' WHERE violation_id = ?", [$penalty['violation_id']]);
-    sync_demerit_restriction((int) $penalty['user_id']);
+    sync_demerit_restriction((int) $penalty['user_id'], false);
     audit((int) $staff['user_id'], 'penalties', $penaltyId, 'VOID_PENALTY', $reason);
     return 'Penalty voided and the affected restriction recalculated.';
 }
 
-// The proposal defines the thresholds. One semester is represented as six
-// calendar months because no institution-specific semester calendar is stored.
+// The proposal defines the thresholds. A semester is SEMESTER_MONTHS calendar months,
+// because no institution-specific semester calendar is stored.
 //   0 points: no restriction          1-19: warning
 //   20-49: borrowing, one semester    50-79: borrowing and room booking, two semesters
 //   exactly 80: faculty confirmation required. The two-semester suspension stays in force while the
@@ -348,13 +360,15 @@ function void_penalty(array $staff): string
 // Generated restrictions have an identifiable reason, so this function never changes a manual restriction.
 // When a recalculation keeps the same restriction type, its original dates are kept and only the
 // recorded point total is updated, so correcting a penalty never extends a suspension.
+// A suspension past its end date has been served: it is marked EXPIRED. A new penalty then starts a new
+// suspension, but voiding a penalty never brings a served one back.
 function demerit_rules(int $points): array
 {
-    $twoSemesters = ['BORROWING_AND_BOOKING', '+12 months', 'Hardware borrowing and room booking revoked for two semesters.'];
+    $twoSemesters = ['BORROWING_AND_BOOKING', '+' . (2 * SEMESTER_MONTHS) . ' months', 'Hardware borrowing and room booking revoked for two semesters.'];
     return match (true) {
         $points <= 0 => [],
         $points < 20 => [['WARNING', null, 'Warning: monitor laboratory conduct.']],
-        $points < 50 => [['BORROWING', '+6 months', 'Hardware borrowing revoked for one semester.']],
+        $points < 50 => [['BORROWING', '+' . SEMESTER_MONTHS . ' months', 'Hardware borrowing revoked for one semester.']],
         $points < 80 => [$twoSemesters],
         $points === 80 => [$twoSemesters, ['FACULTY_REVIEW', null,
             'Faculty confirmation required before any further restriction. The two-semester suspension remains in force meanwhile.']],
@@ -362,8 +376,13 @@ function demerit_rules(int $points): array
     };
 }
 
-function sync_demerit_restriction(int $studentId): void
+function sync_demerit_restriction(int $studentId, bool $newPenalty = true): void
 {
+    // One recalculation at a time per student, so two staff members cannot both create a restriction.
+    query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [$studentId]);
+    $served = query("UPDATE restrictions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE'
+        AND reason LIKE 'Demerit point total:%' AND end_date < CURDATE()", [$studentId])->rowCount() > 0
+        || (bool) query("SELECT 1 FROM restrictions WHERE user_id = ? AND status = 'EXPIRED' LIMIT 1", [$studentId])->fetchColumn();
     $points = demerit_total($studentId);
     $rules = [];
     foreach (demerit_rules($points) as [$type, $length, $text]) {
@@ -371,6 +390,9 @@ function sync_demerit_restriction(int $studentId): void
     }
     $active = query("SELECT * FROM restrictions WHERE user_id = ? AND status = 'ACTIVE'
         AND reason LIKE 'Demerit point total:%' FOR UPDATE", [$studentId])->fetchAll();
+    if (!$newPenalty && $served && !$active) {
+        return;
+    }
     foreach ($active as $restriction) {
         $type = $restriction['restriction_type'];
         if (isset($rules[$type])) {

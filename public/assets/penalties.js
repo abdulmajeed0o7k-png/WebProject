@@ -10,6 +10,13 @@ function formatMoney(field) {
     field.setCustomValidity(value === '' || valid ? '' : 'Enter an amount such as 25 or 25.50, with up to two decimal places.');
     if (valid) {
         field.value = Number(value).toFixed(2);
+        // A payment must equal the fine: partial and excessive amounts are refused.
+        const { expected } = field.dataset;
+        if (expected !== undefined && field.value !== expected) {
+            field.setCustomValidity(Number(value) < Number(expected)
+                ? `Partial payments are not accepted. Enter the full fine of RM ${expected}.`
+                : `The amount is more than the fine of RM ${expected}.`);
+        }
     }
     return valid;
 }
@@ -51,6 +58,15 @@ function checkPeriod(toField) {
     toField.setCustomValidity(invalid ? 'The To date must be on or after the From date.' : '');
 }
 
+// Reporting period shortcuts fill both dates and reload the reports; choosing dates by hand stays possible.
+function choosePeriod(select) {
+    const [from, to] = select.value.split('|');
+    document.getElementById(select.dataset.periodFrom).value = from;
+    document.getElementById(select.dataset.periodTo).value = to;
+    checkPeriod(document.getElementById(select.dataset.periodTo));
+    select.form.requestSubmit();
+}
+
 // Characters left in a description.
 function countCharacters(area) {
     const output = document.getElementById(area.dataset.count);
@@ -76,6 +92,7 @@ document.querySelectorAll('[data-not-before]').forEach((toField) => {
     const fromField = document.getElementById(toField.dataset.notBefore);
     [toField, fromField].forEach((field) => field?.addEventListener('input', () => checkPeriod(toField)));
 });
+document.querySelectorAll('[data-period-from]').forEach((select) => select.addEventListener('change', () => choosePeriod(select)));
 document.querySelectorAll('[data-count]').forEach((area) => {
     countCharacters(area);
     area.addEventListener('input', () => countCharacters(area));
