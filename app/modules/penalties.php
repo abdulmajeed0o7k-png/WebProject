@@ -45,12 +45,12 @@ function penalty_rows(array $user, string $reference = '', array $search = []): 
         $where ORDER BY p.issued_at DESC, p.penalty_id DESC", $params)->fetchAll();
 }
 
-// Validated search fields from a query string. $prefix keeps the penalty and incident searches on one page apart.
+// Validated search fields from a query string, for the penalty search and the incident search.
 // A value outside its list is reported, never silently matched.
-function penalty_filters(array $source, array $statuses, string $prefix = ''): array
+function penalty_filters(array $source, array $statuses): array
 {
-    $filters = ['q' => trim(mb_substr(input($prefix . 'q', $source), 0, 100)), 'status' => input($prefix . 'status', $source),
-        'type' => input($prefix . 'type', $source), 'error' => ''];
+    $filters = ['q' => trim(mb_substr(input('q', $source), 0, 100)), 'status' => input('status', $source),
+        'type' => input('type', $source), 'error' => ''];
     if ($filters['status'] !== '' && !in_array($filters['status'], $statuses, true)) {
         $filters['status'] = '';
         $filters['error'] = 'Choose a status from the list.';
@@ -149,7 +149,7 @@ function manage_penalties(array $staff): void
         };
     });
     set_flash($message);
-    // Payment and void forms live in History and Payments or on a receipt page; return there.
+    // Payment and void forms live in Penalties and Payments or on a receipt page; return there.
     // Issuing a penalty opens its QR receipt, ready for the student to scan. The other incident actions
     // return to Review and Issue, the page's default section.
     $reference = input('reference', $_GET);

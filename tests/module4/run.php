@@ -307,7 +307,7 @@ check('A04', 'Roles', 'Every penalty section opens for each role that may use it
     $lab = $labAdmin->get('penalties', ['view' => 'history']);
     expect($lab['status'] === 200 && str_contains($lab['body'], 'Penalty collection statistics') && !str_contains($lab['body'], 'Penalties and payments'), 'The lab administrator reached the history section');
     $student = $ahmad->get('penalties');
-    expect($student['status'] === 200 && str_contains($student['body'], 'Current restrictions') && !str_contains($student['body'], 'Record Incident'), 'The student page is wrong');
+    expect($student['status'] === 200 && str_contains($student['body'], 'Current restrictions') && !str_contains($student['body'], 'Penalties and Payments'), 'The student page is wrong');
     return 'staff and administrator: 4 sections each; lab administrator: reports only; student: own page';
 });
 
@@ -801,15 +801,16 @@ check('S01', 'FR401', 'Penalty search by keyword, status and type', function () 
 });
 check('S02', 'FR401', 'Incident register search', function () use ($staff, $pdo): string {
     $open = (int) value($pdo, "SELECT COUNT(*) FROM violations WHERE status = 'OPEN'");
-    $page = $staff->get('penalties', ['view' => 'history', 'istatus' => 'OPEN'])['body'];
+    $page = $staff->get('penalties', ['view' => 'record', 'status' => 'OPEN'])['body'];
     expect(str_contains($page, "$open matching incident"), "OPEN filter (expected $open)");
-    $dismissed = $staff->get('penalties', ['view' => 'history', 'iq' => 'QA4003', 'istatus' => 'DISMISSED'])['body'];
+    $dismissed = $staff->get('penalties', ['view' => 'record', 'q' => 'QA4003', 'status' => 'DISMISSED'])['body'];
     expect(str_contains($dismissed, '1 matching incident') && str_contains($dismissed, 'QA to dismiss'), 'Keyword and status');
-    $damage = $staff->get('penalties', ['view' => 'history', 'itype' => 'DAMAGE_LOSS', 'iq' => 'QA cracked'])['body'];
+    $damage = $staff->get('penalties', ['view' => 'record', 'type' => 'DAMAGE_LOSS', 'q' => 'QA cracked'])['body'];
     expect(str_contains($damage, 'matching incident'), 'Type and description');
-    $both = $staff->get('penalties', ['view' => 'history', 'q' => 'QA4003', 'iq' => 'QA4002'])['body'];
-    expect(str_contains($both, 'type="hidden" name="iq" value="QA4002"') && str_contains($both, 'type="hidden" name="q" value="QA4003"'), 'The searches do not keep each other');
-    return "OPEN ($open), student + DISMISSED, type + description; both searches kept together";
+    // The register belongs to the Incidents section only.
+    $history = $staff->get('penalties', ['view' => 'history'])['body'];
+    expect(str_contains($page, '>All incidents</h2>') && !str_contains($history, '>All incidents</h2>') && !str_contains($history, 'incident-search'), 'The register is in the wrong section');
+    return "OPEN ($open), student + DISMISSED, type + description; shown under Incidents only";
 });
 
 // Reports and dashboard -------------------------------------------------------------------------------------------

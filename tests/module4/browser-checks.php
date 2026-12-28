@@ -234,7 +234,7 @@ check('B01', 'Staff dashboard draws the enforcement charts without errors', func
 });
 check('B02', 'Reports tab draws four charts and checks the period', function () use ($tab, $out): string {
     $tab->open($GLOBALS['base'] . '?page=penalties&view=reports');
-    $charts = $tab->js("[...document.querySelectorAll('.chart-canvas')].map(c => c.dataset.chart + ':' + Boolean(c.querySelector('svg')))");
+    $charts = $tab->js("[...document.querySelectorAll('.chart-canvas, .month-chart')].map(c => (c.dataset.chart ?? 'months') + ':' + Boolean(c.querySelector('svg')))");
     expect(count($charts) === 4 && !in_array(false, array_map(fn ($c) => str_ends_with($c, 'true'), $charts), true), 'Charts: ' . json_encode($charts));
     $hiddenLists = $tab->js("[...document.querySelectorAll('.report-chart > ul')].every(list => list.hidden)");
     expect($hiddenLists === true, 'The no-script meter lists are still visible');
@@ -281,24 +281,29 @@ check('B04', 'Record form: character count and future-time check', function () u
     expect(!$problems, implode('; ', $problems));
     return "\"$count\"; future time refused before submit";
 });
-check('B05', 'Search: a status choice submits, Clear resets that search only', function () use ($tab, $out): string {
-    $tab->open($GLOBALS['base'] . '?page=penalties&view=history&iq=QA4003');
+check('B05', 'Search: a status choice submits, Clear shows every record, the incident search returns to its results', function () use ($tab, $out): string {
+    $tab->open($GLOBALS['base'] . '?page=penalties&view=history&q=QA4003');
     $tab->js("const select = document.querySelector('#penalty-search-status'); select.value = 'VOID'; select.dispatchEvent(new Event('change')); true");
     $tab->wait("location.search.includes('status=VOID') && document.readyState === 'complete'");
     usleep(300000);
     $url = $tab->js('location.search');
-    expect(str_contains($url, 'iq=QA4003'), 'The incident search was lost: ' . $url);
+    expect(str_contains($url, 'q=QA4003'), 'The keyword was lost: ' . $url);
     $summary = $tab->js("document.querySelector('.search-summary')?.textContent ?? ''");
     expect(str_contains($summary, 'matching'), 'No result summary');
     $tab->screenshot("$out/b05-search.png");
     $tab->js("document.querySelector('#penalty-search [data-clear-search]').click(); true");
     $tab->wait("!location.search.includes('status=VOID') && document.readyState === 'complete'");
     usleep(300000);
-    $after = $tab->js('location.search');
-    expect(str_contains($after, 'iq=QA4003') && !str_contains($after, 'status=VOID'), 'Clear changed the wrong search: ' . $after);
+    expect($tab->js("!document.querySelector('.search-summary') && !document.querySelector('#penalty-search-q').value") === true, 'Clear left a filter');
+    $tab->open($GLOBALS['base'] . '?page=penalties&view=record');
+    $tab->js("const status = document.querySelector('#incident-search-status'); status.value = 'OPEN'; status.dispatchEvent(new Event('change')); true");
+    $tab->wait("location.search.includes('status=OPEN') && document.readyState === 'complete'");
+    usleep(500000);
+    $top = $tab->js("Math.round(document.querySelector('#incidents').getBoundingClientRect().top)");
+    expect($tab->js('location.hash') === '#incidents' && $top >= 0 && $top < 200, "The incident results are off screen ($top px)");
     $problems = $tab->problems();
     expect(!$problems, implode('; ', $problems));
-    return "auto-submitted ($summary); Clear kept iq=QA4003";
+    return "auto-submitted ($summary); Clear shows all; incident results in view";
 });
 check('B06', 'The receipt draws its QR code and offers PDF and QR downloads', function () use ($tab, $out): string {
     $tab->open($GLOBALS['base'] . '?page=penalties&view=history');

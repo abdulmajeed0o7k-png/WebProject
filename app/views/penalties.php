@@ -9,8 +9,8 @@ if ($reference !== '' && !$rows) {
     throw new HttpError('This penalty receipt could not be found.', 404);
 }
 
-// Penalty staff work in four sections, one at a time: record, review, history, reports.
-$tabs = ['record' => 'Record Incident', 'review' => 'Review and Issue', 'history' => 'History and Payments', 'reports' => 'Reports'];
+// Penalty staff work in four sections, in the order of the work: incidents, review, penalties and payments, reports.
+$tabs = ['record' => 'Incidents', 'review' => 'Review and Issue', 'history' => 'Penalties and Payments', 'reports' => 'Reports'];
 $tab = $penaltyStaff ? (array_key_exists(input('view', $_GET), $tabs) ? input('view', $_GET) : 'review') : '';
 // After a failed submission, reopen the form that was being used so the error is next to it.
 $retry = $error !== '' ? input('action') . '-' . input('id') : '';
@@ -57,37 +57,34 @@ $dialog = function (string $id, string $title, string $intro, callable $body) us
     </dialog>
 <?php };
 
-// A search form (GET). $prefix separates the penalty and incident searches on the History page.
-$searchForm = function (string $id, string $prefix, array $filters, array $statuses, string $placeholder, string $caption) use ($tab): void {
-    $active = $filters['q'] !== '' || $filters['status'] !== '' || $filters['type'] !== ''; ?>
-    <form method="get" action="index.php" class="card card-body mb-3 penalty-search" id="<?= e($id) ?>" role="search" aria-label="<?= e($caption) ?>">
+$searching = fn (array $filters): bool => $filters['q'] !== '' || $filters['status'] !== '' || $filters['type'] !== '';
+
+// A search form (GET). $results is the id of the section to show again when the search is lower on the page.
+$searchForm = function (string $id, array $filters, array $statuses, string $placeholder, string $caption, string $results = '') use ($tab, $searching): void { ?>
+    <form method="get" action="index.php<?= $results !== '' ? '#' . e($results) : '' ?>" class="card card-body mb-3 penalty-search" id="<?= e($id) ?>" role="search" aria-label="<?= e($caption) ?>">
         <input type="hidden" name="page" value="penalties"><input type="hidden" name="view" value="<?= e($tab) ?>">
-        <?php // Keep the other search on the page when this one is submitted.
-        foreach (['', 'i'] as $other): if ($other === $prefix) continue; foreach (['q', 'status', 'type'] as $key): $value = input($other . $key, $_GET); if ($value !== ''): ?>
-            <input type="hidden" name="<?= e($other . $key) ?>" value="<?= e($value) ?>">
-        <?php endif; endforeach; endforeach ?>
         <div class="row g-3 align-items-end">
             <div class="col-md-6 col-xl-5">
                 <label class="form-label" for="<?= e($id) ?>-q">Keyword</label>
-                <input class="form-control" type="search" id="<?= e($id) ?>-q" name="<?= e($prefix) ?>q" value="<?= e($filters['q']) ?>" maxlength="100" placeholder="<?= e($placeholder) ?>">
+                <input class="form-control" type="search" id="<?= e($id) ?>-q" name="q" value="<?= e($filters['q']) ?>" maxlength="100" placeholder="<?= e($placeholder) ?>">
             </div>
             <div class="col-6 col-md-3 col-xl-2">
                 <label class="form-label" for="<?= e($id) ?>-status">Status</label>
-                <select class="form-select" id="<?= e($id) ?>-status" name="<?= e($prefix) ?>status" data-auto-submit>
+                <select class="form-select" id="<?= e($id) ?>-status" name="status" data-auto-submit>
                     <option value="">Any status</option>
                     <?php foreach ($statuses as $status): ?><option value="<?= e($status) ?>"<?= $filters['status'] === $status ? ' selected' : '' ?>><?= e($status === 'OVERDUE' ? 'Overdue (unpaid)' : label($status)) ?></option><?php endforeach ?>
                 </select>
             </div>
             <div class="col-6 col-md-3 col-xl-3">
                 <label class="form-label" for="<?= e($id) ?>-type">Violation type</label>
-                <select class="form-select" id="<?= e($id) ?>-type" name="<?= e($prefix) ?>type" data-auto-submit>
+                <select class="form-select" id="<?= e($id) ?>-type" name="type" data-auto-submit>
                     <option value="">Any type</option>
                     <?php foreach (VIOLATION_TYPES as $type): ?><option value="<?= e($type) ?>"<?= $filters['type'] === $type ? ' selected' : '' ?>><?= e(label($type)) ?></option><?php endforeach ?>
                 </select>
             </div>
             <div class="col-xl-2 d-flex gap-2">
                 <button type="submit" class="btn btn-outline-primary flex-fill">Search</button>
-                <?php if ($active): ?><button type="button" class="btn btn-link" data-clear-search>Clear</button><?php endif ?>
+                <?php if ($searching($filters)): ?><button type="button" class="btn btn-link" data-clear-search>Clear</button><?php endif ?>
             </div>
         </div>
         <?php if ($filters['error'] !== ''): ?><p class="alert alert-danger mt-3 mb-0" role="alert"><?= icon('alert', 18) ?><span><?= e($filters['error']) ?></span></p><?php endif ?>
@@ -300,7 +297,10 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
     <?php endif ?>
 
     <?php if ($tab === 'record'): ?>
-        <?php $students = query("SELECT user_id, full_name, university_id FROM users WHERE role = 'STUDENT' AND account_status = 'ACTIVE' ORDER BY full_name")->fetchAll(); ?>
+        <?php $students = query("SELECT user_id, full_name, university_id FROM users WHERE role = 'STUDENT' AND account_status = 'ACTIVE' ORDER BY full_name")->fetchAll();
+        $incidentSearch = penalty_filters($_GET, INCIDENT_FILTERS);
+        $register = incident_rows($incidentSearch);
+        ?>
         <section class="mb-4 pb-2">
             <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">Record a policy-breach incident</h2>
                 <p class="text-body-secondary mb-0">Use this for laboratory rule breaches. Damage, loss and late returns are recorded automatically during equipment return inspection.
@@ -317,6 +317,22 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
                 <p class="form-text mt-0 mb-1"><span id="incident-description-count" aria-live="polite"></span> A policy breach carries <?= e(penalty_points('POLICY_BREACH')) ?> demerit points if a penalty is issued.</p>
                 <div class="mt-2"><button type="submit" class="btn btn-primary">Record incident</button></div>
             </form>
+        </section>
+        <section class="mb-4 pb-2" id="incidents">
+            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">All incidents</h2><p class="text-body-secondary mb-0">Every recorded incident and its outcome. Search by student, description or source reference.</p></div></div>
+            <?php $searchForm('incident-search', $incidentSearch, INCIDENT_FILTERS, 'Student name, ID or description', 'Search incidents', 'incidents'); ?>
+            <?php if ($searching($incidentSearch)): ?><p class="search-summary small text-body-secondary mb-2" role="status"><?= e(count($register)) ?> matching <?= count($register) === 1 ? 'incident' : 'incidents' ?>.</p><?php endif ?>
+            <div class="card table-responsive table-wrap">
+                <?php if (!$register) empty_state($searching($incidentSearch) ? 'No incidents match this search.' : 'There are no incident records.'); ?>
+                <?php if ($register): ?><table class="table table-hover align-middle">
+                    <thead><tr><th scope="col">Incident</th><th scope="col">Student</th><th scope="col">Occurred</th><th scope="col">Status</th></tr></thead>
+                    <tbody><?php foreach ($register as $incident): ?><tr>
+                        <td><strong><?= e(label($incident['violation_type'])) ?></strong><small><?= e($incident['description']) ?></small></td>
+                        <td><?= e($incident['full_name']) ?><small><?= e($incident['university_id']) ?></small></td>
+                        <td class="nowrap"><?= e(date_label($incident['occurred_at'])) ?></td><td><?= badge($incident['status']) ?></td>
+                    </tr><?php endforeach ?></tbody>
+                </table><?php endif ?>
+            </div>
         </section>
 
     <?php elseif ($tab === 'review'): ?>
@@ -430,32 +446,13 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         <?php
         $penaltySearch = penalty_filters($_GET, PENALTY_FILTERS);
         $penaltyRows = penalty_rows($user, '', $penaltySearch);
-        $incidentSearch = penalty_filters($_GET, INCIDENT_FILTERS, 'i');
-        $register = incident_rows($incidentSearch);
-        $searching = fn (array $filters): bool => $filters['q'] !== '' || $filters['status'] !== '' || $filters['type'] !== '';
         ?>
         <section class="mb-4 pb-2">
             <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">Penalties and payments</h2>
                 <p class="text-body-secondary mb-0">Search by penalty or payment reference, student name or ID. Record a verified payment, void a penalty issued in error, or open its QR receipt.</p></div></div>
-            <?php $searchForm('penalty-search', '', $penaltySearch, PENALTY_FILTERS, 'Reference, student name or ID', 'Search penalties'); ?>
+            <?php $searchForm('penalty-search', $penaltySearch, PENALTY_FILTERS, 'Reference, student name or ID', 'Search penalties'); ?>
             <?php if ($searching($penaltySearch)): ?><p class="search-summary small text-body-secondary mb-2" role="status"><?= e(count($penaltyRows)) ?> matching <?= count($penaltyRows) === 1 ? 'penalty' : 'penalties' ?>.</p><?php endif ?>
             <?php $penaltyTable($penaltyRows, true, $searching($penaltySearch) ? 'No penalties match this search.' : 'There are no penalties on record.'); ?>
-        </section>
-        <section class="mb-4 pb-2" id="incidents">
-            <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">All incidents</h2><p class="text-body-secondary mb-0">Every recorded incident and its outcome. Search by student, description or source reference.</p></div></div>
-            <?php $searchForm('incident-search', 'i', $incidentSearch, INCIDENT_FILTERS, 'Student name, ID or description', 'Search incidents'); ?>
-            <?php if ($searching($incidentSearch)): ?><p class="search-summary small text-body-secondary mb-2" role="status"><?= e(count($register)) ?> matching <?= count($register) === 1 ? 'incident' : 'incidents' ?>.</p><?php endif ?>
-            <div class="card table-responsive table-wrap">
-                <?php if (!$register) empty_state($searching($incidentSearch) ? 'No incidents match this search.' : 'There are no incident records.'); ?>
-                <?php if ($register): ?><table class="table table-hover align-middle">
-                    <thead><tr><th scope="col">Incident</th><th scope="col">Student</th><th scope="col">Occurred</th><th scope="col">Status</th></tr></thead>
-                    <tbody><?php foreach ($register as $incident): ?><tr>
-                        <td><strong><?= e(label($incident['violation_type'])) ?></strong><small><?= e($incident['description']) ?></small></td>
-                        <td><?= e($incident['full_name']) ?><small><?= e($incident['university_id']) ?></small></td>
-                        <td class="nowrap"><?= e(date_label($incident['occurred_at'])) ?></td><td><?= badge($incident['status']) ?></td>
-                    </tr><?php endforeach ?></tbody>
-                </table><?php endif ?>
-            </div>
         </section>
 
     <?php else: ?>
