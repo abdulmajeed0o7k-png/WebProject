@@ -7,7 +7,7 @@
 | Suite | What it covers | Result |
 | --- | --- | --- |
 | Automated HTTP tests (`tests/module3/run.php`) | Server rules for FR301–FR307, sessions, roles, CSRF, integration with Modules 1 and 4 | **35 PASS**, 0 FAIL, 0 BLOCKED |
-| Browser checks (`tests/module3/browser-checks.js`) | JavaScript behaviour, modals, QR decoding and download, charts, mobile layout, CSP errors | **15 PASS**, 0 FAIL |
+| Browser checks (`tests/module3/browser-checks.js`) | JavaScript behaviour, modals, QR decoding and download, charts, mobile layout, CSP errors | **16 PASS**, 0 FAIL |
 | Visual regression of the other modules after adding Bootstrap | 30 page and role screenshots compared pixel by pixel with screenshots taken before the change | No content change; see below |
 | Not run (BLOCKED) | Hosted deployment, phone camera on a real device, load test, screen-reader walk-through | See "Not tested" |
 
@@ -98,13 +98,14 @@ The 12 scenarios in the proposal's Module 3 test plan map onto this list. In ord
 | B06 | Checkout button disabled until identity and every unit are ticked | PASS |
 | B07 | Changing the deadline shows and requires the agreement box | PASS |
 | B08 | Checkout confirmed in a modal and recorded | PASS |
-| B09 | Inspection: selection enables fields; damage makes the note required; hint text | PASS |
+| B09 | Inspection: selection enables fields; damage or missing makes the note required, with a matching prompt; hint text | PASS |
 | B10 | Partial return through the browser; record history updates | PASS |
 | B11 | Three SVG charts drawn; tooltips on hover and on keyboard focus (arrow keys on the line chart) | PASS |
 | B12 | Live "Due in" and "Overdue by" text | PASS |
 | B13 | Reporting period submits on change | PASS |
 | B14 | No sideways scrolling at 390 px on 8 Module 3 page and role combinations | PASS |
 | B15 | No script errors or Content Security Policy violations on any visited page | PASS |
+| B16 | Saving a pickup correction keeps the checkout ticks, revised deadline and agreement | PASS |
 
 ## Other checks
 

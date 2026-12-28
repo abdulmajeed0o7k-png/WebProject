@@ -82,7 +82,7 @@ A script for demonstrating Manage Hardware Borrowing and Return in about 12 minu
 | What stops two students booking the same unit? | Equipment rows are locked (`SELECT … FOR UPDATE`) in a fixed order inside a transaction, then availability is re-checked. Test F08. |
 | Why cancel instead of delete? | Cancellation keeps the history and audit trail. Physical deletion is limited to cancelled, uncollected requests. |
 | Where are the penalties calculated? | In Module 4. Module 3 records the facts (late, damaged or missing) as open violations. |
-| How was it tested? | 35 automated HTTP tests on an isolated QA database and 15 browser checks. See `docs/MODULE3_TEST_REPORT.md`. |
+| How was it tested? | 35 automated HTTP tests on an isolated QA database and 16 browser checks. See `docs/MODULE3_TEST_REPORT.md`. |
 
 ## Deployment readiness
 

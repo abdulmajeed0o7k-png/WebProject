@@ -70,7 +70,7 @@ Unless stated otherwise, the code is in `app/modules/borrowing.php` (server rule
 | --- | --- | --- |
 | Create | `create_borrowing()` | F05 |
 | Read and search | `borrowing_rows()` with keyword, status (including Overdue) and date filters. Students see only their own records; staff see all and can search by student name or ID. Each record shows its history from `audit_logs` (`borrowing_history()`) | F27, F06 |
-| Update | Student: purpose before pickup. Staff: pickup-time correction before pickup, checkout, return inspection. All audited | F12, F17, F21 |
+| Update | Student: purpose before pickup. Staff: pickup-time correction before pickup, checkout, return inspection. All audited. Saving a pickup correction keeps what was already entered in the checkout form | F12, F17, F21, B16 |
 | Delete (logical) | Cancellation sets `CANCELLED` and `cancelled_at`; the record and items stay as history and the units are freed. Not possible after pickup | F13, F26 |
 | Delete (physical, limited) | Only the owner's `CANCELLED`, never-collected requests; confirmed in a modal; recorded as `DELETE_BORROWING` in the audit log. Active and closed records cannot be deleted | F14, B05 |
 

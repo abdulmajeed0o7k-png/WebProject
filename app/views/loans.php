@@ -285,7 +285,7 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                                             <option value="SEVERE_DAMAGE">Severe damage</option><option value="MISSING">Missing</option></select>
                                         <small class="condition-hint" aria-live="polite"></small></td>
                                     <td><input class="form-control form-control-sm" type="text" name="items[<?= e($itemId) ?>][note]" maxlength="1000"
-                                        aria-label="<?= e('Inspection note for ' . $item['asset_tag']) ?>" placeholder="Required for damaged or missing equipment"></td>
+                                        aria-label="<?= e('Inspection note for ' . $item['asset_tag']) ?>" placeholder="Optional note"></td>
                                 </tr>
                             <?php endforeach ?>
                             </tbody>

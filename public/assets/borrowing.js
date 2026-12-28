@@ -198,6 +198,32 @@ document.querySelectorAll('form[data-checkout]').forEach((form) => {
     });
     form.addEventListener('change', update);
     form.addEventListener('input', update);
+
+    // Saving a pickup correction reloads the page. Keep the ticks and deadline the staff member already entered,
+    // so the checkout does not have to be filled in again. The server still checks everything on checkout.
+    const reference = form.querySelector('[name="reference"]')?.value;
+    const key = `myfklab-checkout:${reference}`;
+    const correction = form.closest('.staff-actions')?.querySelector('form [name="action"][value="update_request"]')?.form;
+    correction?.addEventListener('submit', () => {
+        try {
+            sessionStorage.setItem(key, JSON.stringify({
+                identity: Boolean(identity?.checked),
+                units: units.filter((unit) => unit.checked).map((unit) => unit.value),
+                deadline: deadline && deadline.value !== deadline.dataset.requested ? deadline.value : '',
+                agreed: Boolean(agreed?.checked),
+            }));
+        } catch { /* storage unavailable: the form simply starts empty */ }
+    });
+    try {
+        const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+        sessionStorage.removeItem(key);
+        if (saved) {
+            if (identity) identity.checked = saved.identity;
+            units.forEach((unit) => { unit.checked = saved.units.includes(unit.value); });
+            if (deadline && saved.deadline) deadline.value = saved.deadline;
+            if (agreed) agreed.checked = saved.agreed;
+        }
+    } catch { /* ignore unreadable saved state */ }
     update();
 });
 
@@ -217,7 +243,9 @@ document.querySelectorAll('form[data-inspection]').forEach((form) => {
             note.disabled = !pick.checked;
             const needsNote = pick.checked && condition.value !== 'GOOD';
             note.required = needsNote;
-            note.placeholder = needsNote ? 'Required: describe the damage or loss' : 'Optional note';
+            note.placeholder = !needsNote ? 'Optional note'
+                : condition.value === 'MISSING' ? 'Required: when and where it was last seen'
+                    : 'Required: describe the damage';
             if (hint) {
                 hint.textContent = !pick.checked ? '' : {
                     GOOD: 'Returns the unit to service.',

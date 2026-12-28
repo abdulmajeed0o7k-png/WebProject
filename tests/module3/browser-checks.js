@@ -1,4 +1,4 @@
-// Module 3 browser checks: JavaScript behaviour, QR decoding, CSP errors and mobile layout (15 checks).
+// Module 3 browser checks: JavaScript behaviour, QR decoding, CSP errors and mobile layout (16 checks).
 //
 // Run AFTER tests/module3/run.php, against the same QA portal: it uses that run's QA fixtures (QA9001,
 // QA-IOT-03 and QA-IOT-04). The tools are not project dependencies; install them in a scratch folder:
@@ -113,6 +113,26 @@ async function session(browser, id, width = 1366) {
     await t.$eval('[name="expected_return"]', (el) => { el.value = el.dataset.requested; el.dispatchEvent(new Event('input', { bubbles: true })); });
     return 'hidden while unchanged; shown and required when changed';
   });
+  await check('B16', 'Saving a pickup correction keeps the checkout ticks and revised deadline', async () => {
+    const later = local(new Date(end.getTime() + 3600000));
+    await t.$eval('[name="expected_return"]', (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); }, later);
+    await t.click('[name="deadline_agreed"]');
+    await t.click('details.desk-form summary');
+    const corrected = local(new Date(start.getTime() + 30 * 60000));
+    await t.$eval('[name="start"]', (el, v) => { el.value = v; }, corrected);
+    await Promise.all([t.waitForNavigation(), t.click('details.desk-form [type="submit"]')]);
+    const flash = await t.$eval('.notice', (el) => el.textContent.trim());
+    const state = await t.$eval('form[data-checkout]', (f) => ({
+      identity: f.querySelector('[name="identity_checked"]').checked,
+      units: [...f.querySelectorAll('.verify-unit')].every((u) => u.checked),
+      deadline: f.querySelector('[name="expected_return"]').value,
+      agreed: f.querySelector('[name="deadline_agreed"]').checked,
+      ready: !f.querySelector('[type="submit"]').disabled,
+    }));
+    expect(state.identity && state.units && state.deadline === later && state.agreed && state.ready, `${flash} ${JSON.stringify(state)}`);
+    await t.$eval('[name="expected_return"]', (el) => { el.value = el.dataset.requested; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    return `${flash} Ticks, deadline ${later} and agreement kept; checkout ready`;
+  });
   await check('B08', 'Checkout confirms in a modal and records the pickup', async () => {
     await t.click('form[data-checkout] [type="submit"]');
     await t.waitForSelector('.modal.show', { visible: true });
@@ -131,11 +151,14 @@ async function session(browser, id, width = 1366) {
     await t.select(select, 'MINOR_DAMAGE');
     const note = await t.$eval('[data-inspection-row] input[type="text"]', (el) => ({ required: el.required, placeholder: el.placeholder }));
     const hint = await t.$eval('[data-inspection-row] .condition-hint', (el) => el.textContent);
-    expect(note.required && /Required/.test(note.placeholder), JSON.stringify(note));
+    expect(note.required && note.placeholder === 'Required: describe the damage', JSON.stringify(note));
+    await t.select(select, 'MISSING');
+    const missing = await t.$eval('[data-inspection-row] input[type="text"]', (el) => el.placeholder);
+    expect(missing === 'Required: when and where it was last seen', 'missing placeholder ' + missing);
     await t.click('.inspect-select');
     const off = await t.$eval(select, (el) => el.disabled);
     expect(off, 'condition still enabled after unselecting');
-    return `${label}; note required for damage; hint "${hint}"`;
+    return `${label}; note required for damage; hint "${hint}"; missing asks where it was last seen`;
   });
   await check('B10', 'Partial return through the browser', async () => {
     await t.select('[data-inspection-row]:nth-child(2) select', 'GOOD');
