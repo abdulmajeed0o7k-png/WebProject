@@ -740,7 +740,7 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 /* Penalties: review cards. The coloured tile names the violation; evidence sits under the description. */
 .tile-red { color: var(--red); background: var(--red-tint); }
 /* Layout comes from Bootstrap's grid and utilities; only what it lacks is defined here. */
-.standing-points h3, .penalty-figure h3 { color: var(--ink-soft); font-size: .94rem; }
+:is(.standing-points, .penalty-figure) :is(h2, h3) { color: var(--ink-soft); font-size: .94rem; }
 .penalty-figure strong { display: block; margin: .35rem 0 .25rem; font-size: 1.95rem; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .penalty-figure .tile-icon { width: 36px; height: 36px; border-radius: 8px; }
 /* The one oversized figure on the page: a student's point total. */
@@ -752,6 +752,19 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
     .incident-facts { padding-left: 1.25rem; border-left: 1px solid var(--line); }
     .receipt-side { border-top: 0; border-left: 2px dashed var(--line); }
 }
+
+/* Monthly collection: one stacked bar per month. The legend, the totals and the table below carry the figures too. */
+.month-chart { align-self: stretch; --collected: var(--teal); --outstanding: #c9772a; }
+.month-chart h3 { font-size: 1rem; }
+.month-name { flex: 0 0 4.5rem; }
+.month-total { flex: 0 0 6rem; font-variant-numeric: tabular-nums; }
+.month-row svg { flex: 1 1 0; width: 0; min-width: 0; }
+.legend-key { width: .75rem; height: .75rem; border-radius: 3px; }
+.key-collected { background: var(--collected); }
+.key-outstanding { background: var(--outstanding); }
+.bar-collected { fill: var(--collected); }
+.bar-outstanding { fill: var(--outstanding); stroke: var(--surface); stroke-width: 2px; }
+.empty-note { max-width: 52ch; }
 
 /* Demerit steps from Table 3. Widths follow the point ranges, and each step fills as points add up. */
 .demerit-track { display: grid; grid-template-columns: 20fr 30fr 30fr 20fr; gap: .4rem; }
@@ -768,11 +781,17 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 
 /* Penalties: tables. Stacked actions keep every button inside the history table on laptop screens. */
 .month-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+@container (max-width: 930px) {
+    .penalty-table :is(th, td) { padding-inline: .45rem; font-size: .88rem; }
+    .penalty-table .ref { font-size: .78rem; }
+    .penalty-table .btn-sm { --bs-btn-padding-x: .5rem; }
+}
 @container (max-width: 1040px) {
     .penalty-table .row-actions { min-width: 0; flex-direction: column; align-items: stretch; }
     .penalty-table .row-actions .text-link { justify-content: center; }
 }
 @media (max-width: 640px) {
+    .incident-icon { display: none; }
     .demerit-track { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
     .demerit-step svg { margin-bottom: .4rem; }
     .month-table :is(th, td):not(:first-child) { text-align: left; }

@@ -165,7 +165,11 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
 <?php require __DIR__ . '/notice.php' ?>
 
 <?php if ($reference !== ''): ?>
-    <a class="text-link back-link d-inline-flex align-items-center gap-1 mb-3" href="<?= e(page_url('penalties', $penaltyStaff ? ['view' => 'history'] : [])) ?>"><?= icon('chevron', 16) ?> Back to penalties</a>
+    <?php $waiting = $penaltyStaff ? (int) query("SELECT COUNT(*) FROM violations WHERE status = 'OPEN'")->fetchColumn() : 0; ?>
+    <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+        <a class="text-link back-link d-inline-flex align-items-center gap-1 mb-0" href="<?= e(page_url('penalties', $penaltyStaff ? ['view' => 'history'] : [])) ?>"><?= icon('chevron', 16) ?> Back to penalties</a>
+        <?php if ($waiting): ?><a class="text-link fw-semibold" href="<?= e(page_url('penalties', ['view' => 'review'])) ?>">Review <?= e($waiting) ?> open <?= $waiting === 1 ? 'incident' : 'incidents' ?></a><?php endif ?>
+    </div>
     <?php
     $penalty = $rows[0];
     $documentParams = ['reference' => $penalty['qr_reference']];
@@ -228,11 +232,16 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
     ];
     $nextStep = $points < 20 ? 20 : ($points < 50 ? 50 : ($points <= 80 ? 81 : 0));
     ?>
+    <?php $overdueRows = array_filter($rows, fn (array $row): bool => $row['status'] === 'ISSUED' && $row['due_date'] < date('Y-m-d')); ?>
+    <?php if ($overdueRows): ?>
+        <p class="alert alert-danger" role="status"><?= icon('alert', 18) ?><span><?= count($overdueRows) === 1 ? 'One penalty is' : count($overdueRows) . ' penalties are' ?> past the due date:
+            <?= e(money(array_sum(array_column($overdueRows, 'fine_amount')))) ?> is unpaid.</span></p>
+    <?php endif ?>
     <?php // The student's standing leads the page: points, the step they are on, and what is restricted until when. ?>
     <div class="row g-3 mb-4 pb-2">
         <section class="col-lg-8" aria-label="Demerit standing"><div class="card h-100"><div class="card-body p-md-4">
             <div class="d-flex flex-wrap align-items-end gap-3 mb-4">
-                <div class="standing-points"><h3 class="fw-medium mb-0">Demerit points</h3><strong><?= e($points) ?></strong></div>
+                <div class="standing-points"><h2 class="fw-medium mb-0">Demerit points</h2><strong><?= e($points) ?></strong></div>
                 <div class="flex-grow-1 pb-1"><p class="fw-semibold mb-0"><?= e($inForce) ?></p>
                     <p class="small text-body-secondary mb-0"><?= $nextStep ? e($nextStep - $points) . ' more ' . ($nextStep - $points === 1 ? 'point leads' : 'points lead') . ' to the next enforcement step.' : 'You are at the highest enforcement step.' ?></p></div>
             </div>
@@ -258,12 +267,13 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         </div></div></section>
         <div class="col-lg-4 vstack gap-3">
             <section class="card flex-grow-1" aria-label="Payments"><div class="card-body penalty-figure">
-                <h3 class="fw-medium mb-0">Outstanding balance</h3><strong><?= e(money($totals['balance'])) ?></strong>
+                <h2 class="fw-medium mb-0">Outstanding balance</h2><strong><?= e(money($totals['balance'])) ?></strong>
                 <p class="small text-body-secondary mb-0"><?= e(money($totals['paid'])) ?> paid and verified so far</p>
+                <?php if ((float) $totals['balance'] > 0): ?><p class="small mt-2 mb-0">After paying, show your payment slip to Lab Technical Staff so they can record it.</p><?php endif ?>
             </div></section>
             <form method="get" action="index.php" class="card card-body flex-grow-1 open-receipt">
                 <input type="hidden" name="page" value="penalties">
-                <h3 class="fw-semibold mb-2">Open a receipt</h3>
+                <h2 class="fs-6 fw-semibold mb-2">Open a receipt</h2>
                 <label class="form-label" for="receipt-reference">QR reference</label>
                 <input class="form-control font-monospace mb-3" id="receipt-reference" name="reference" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="PN-0123456789ABCDEF">
                 <div class="mt-auto"><button type="submit" class="btn btn-primary w-100">Open Receipt</button></div>
@@ -294,7 +304,7 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         <section class="mb-4 pb-2">
             <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">Record a policy-breach incident</h2>
                 <p class="text-body-secondary mb-0">Use this for laboratory rule breaches. Damage, loss and late returns are recorded automatically during equipment return inspection.
-                    New incidents wait under <a class="text-link fw-semibold" href="<?= e(page_url('penalties', ['view' => 'review'])) ?>">Review and issue</a>.</p></div></div>
+                    New incidents wait under <a class="text-link fw-semibold" href="<?= e(page_url('penalties', ['view' => 'review'])) ?>">Review and Issue</a>.</p></div></div>
             <form method="post" action="<?= e(page_url('penalties', ['view' => 'record'])) ?>" class="card card-body d-grid stack-form mt-0 record-form">
                 <?php csrf_field() ?><input type="hidden" name="action" value="create_incident">
                 <div class="row g-3">
@@ -303,7 +313,7 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
                     </select></div>
                     <div class="col-md-5"><label class="form-label" for="occurred-at">Occurred at</label><input class="form-control" type="datetime-local" id="occurred-at" name="occurred_at" required max="<?= e(date('Y-m-d\\TH:i')) ?>" value="<?= e(input('occurred_at') ?: date('Y-m-d\\TH:i')) ?>" data-not-future></div>
                 </div>
-                <label class="form-label" for="incident-description">What happened</label><textarea class="form-control" id="incident-description" name="description" maxlength="2000" rows="4" required data-count="incident-description-count"><?= e(input('description')) ?></textarea>
+                <label class="form-label" for="incident-description">What happened</label><textarea class="form-control" id="incident-description" name="description" minlength="<?= MIN_DESCRIPTION ?>" maxlength="2000" placeholder="e.g. Ate food at workstation 12 in the Networking Lab" rows="4" required data-count="incident-description-count"><?= e(input('description')) ?></textarea>
                 <p class="form-text mt-0 mb-1"><span id="incident-description-count" aria-live="polite"></span> A policy breach carries <?= e(penalty_points('POLICY_BREACH')) ?> demerit points if a penalty is issued.</p>
                 <div class="mt-2"><button type="submit" class="btn btn-primary">Record incident</button></div>
             </form>
@@ -313,12 +323,19 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         <section class="mb-4 pb-2">
             <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3"><div class="col-lg-8"><h2 class="fw-semibold mb-1">Incidents awaiting review</h2>
                 <p class="text-body-secondary mb-0">Decide each open incident: issue a penalty, correct its details, or dismiss it. Demerit points are set by the violation type.</p></div></div>
-            <?php if (!$openIncidents): ?><div class="card"><?php empty_state('No incidents are waiting for review.'); ?></div><?php endif ?>
+            <?php if (!$openIncidents): ?>
+                <div class="card card-body align-items-center text-center gap-2 py-5">
+                    <span class="tile-icon tile-teal"><?= icon('check', 22) ?></span>
+                    <h3 class="fs-5 mb-0">No incidents are waiting for review</h3>
+                    <p class="text-body-secondary mb-2 empty-note">Late returns and damage appear here when equipment is returned. Policy breaches appear when staff record them.</p>
+                    <a class="btn btn-outline-primary" href="<?= e(page_url('penalties', ['view' => 'record'])) ?>">Record an incident</a>
+                </div>
+            <?php endif ?>
             <div class="vstack gap-3">
                 <?php foreach ($openIncidents as $incident): $id = (string) $incident['violation_id']; $points = penalty_points($incident['violation_type']); ?>
                     <article class="card" aria-labelledby="incident-<?= e($id) ?>">
                         <div class="card-body d-flex gap-3">
-                        <span class="tile-icon <?= ['LATE_RETURN' => 'tile-gold', 'POLICY_BREACH' => 'tile-blue', 'DAMAGE_LOSS' => 'tile-red'][$incident['violation_type']] ?>"><?= icon(['LATE_RETURN' => 'clock', 'POLICY_BREACH' => 'alert', 'DAMAGE_LOSS' => 'box'][$incident['violation_type']], 22) ?></span>
+                        <span class="tile-icon incident-icon <?= ['LATE_RETURN' => 'tile-gold', 'POLICY_BREACH' => 'tile-blue', 'DAMAGE_LOSS' => 'tile-red'][$incident['violation_type']] ?>"><?= icon(['LATE_RETURN' => 'clock', 'POLICY_BREACH' => 'alert', 'DAMAGE_LOSS' => 'box'][$incident['violation_type']], 22) ?></span>
                         <div class="row g-3 flex-grow-1">
                         <div class="col-lg-8">
                             <div class="d-flex flex-wrap align-items-center gap-2 mb-1"><h3 class="fs-5 mb-0" id="incident-<?= e($id) ?>"><?= e(label($incident['violation_type'])) ?></h3><?= badge('OPEN') ?></div>
@@ -384,7 +401,7 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
                                     <input class="form-control" type="datetime-local" id="edit-time-<?= e($incident['violation_id']) ?>" name="occurred_at" required max="<?= e(date('Y-m-d\\TH:i')) ?>" value="<?= e(date('Y-m-d\\TH:i', strtotime($incident['occurred_at']))) ?>" data-not-future>
                                 <?php else: ?><p class="form-text mt-0 mb-1">The time comes from the equipment return inspection and cannot be changed.</p><?php endif ?>
                                 <label class="form-label" for="edit-description-<?= e($incident['violation_id']) ?>">Description</label>
-                                <textarea class="form-control" id="edit-description-<?= e($incident['violation_id']) ?>" name="description" maxlength="2000" rows="4" required><?= e($incident['description']) ?></textarea>
+                                <textarea class="form-control" id="edit-description-<?= e($incident['violation_id']) ?>" name="description" minlength="<?= MIN_DESCRIPTION ?>" maxlength="2000" rows="4" required><?= e($incident['description']) ?></textarea>
                                 <p class="form-text mt-0 mb-1">The violation type cannot change because it sets the demerit points. The previous details are kept in the audit log.</p>
                                 <div class="dialog-actions d-flex justify-content-end gap-2 mt-2"><button type="submit" class="btn btn-primary">Save changes</button></div>
                             </form>
@@ -467,16 +484,13 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
             return [$sql ? implode(' AND ', $sql) : '1 = 1', $params];
         };
         [$issued, $issuedParams] = $within('issued_at');
-        [$paid, $paidParams] = $within('paid_at');
         [$occurred, $occurredParams] = $within('occurred_at');
         [$joinedIssued] = $within('p.issued_at');
-        // 1. Collection statistics (penalties only, conditional SUM). A verified payment counts even if its penalty was voided later.
-        $report = query("SELECT
-            COALESCE(SUM(CASE WHEN status <> 'VOID' AND $issued THEN fine_amount END), 0) AS fines,
-            COALESCE(SUM(CASE WHEN status <> 'VOID' AND $issued THEN fine_amount - paid_amount END), 0) AS balance,
-            COALESCE(SUM(CASE WHEN paid_at IS NOT NULL AND $paid THEN paid_amount END), 0) AS paid,
-            COALESCE(SUM(CASE WHEN status = 'VOID' AND paid_at IS NOT NULL AND $paid THEN paid_amount END), 0) AS void_paid
-            FROM penalties", [...$issuedParams, ...$issuedParams, ...$paidParams, ...$paidParams])->fetch();
+        // 1. Collection of the fines issued in this period (penalties only, conditional SUM and COUNT). All money received,
+        // whatever the period, is on the dashboard, so the two pages never repeat a calculation.
+        $report = query("SELECT COALESCE(SUM(fine_amount), 0) AS fines, COALESCE(SUM(fine_amount - paid_amount), 0) AS balance,
+            COUNT(*) AS cases, COUNT(CASE WHEN status = 'ISSUED' THEN 1 END) AS unpaid
+            FROM penalties WHERE status <> 'VOID' AND $issued", $issuedParams)->fetch();
         // 2. Incidents by violation type (violations only, COUNT).
         $byType = query("SELECT violation_type, COUNT(*) AS total FROM violations WHERE $occurred
             GROUP BY violation_type ORDER BY total DESC", $occurredParams)->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -495,18 +509,13 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         $months = query("SELECT DATE_FORMAT(issued_at, '%Y-%m') AS month, COUNT(*) AS cases, SUM(fine_amount) AS fines,
             SUM(paid_amount) AS collected, SUM(fine_amount - paid_amount) AS outstanding FROM penalties
             WHERE status <> 'VOID' AND $issued GROUP BY month ORDER BY month", $issuedParams)->fetchAll();
-        $monthly = [];
-        foreach ($months as $row) {
-            $monthly[date_label($row['month'] . '-01', 'M Y')] = $row['fines'];
-        }
-        $cases = array_sum(array_column($months, 'cases'));
         $period = match (true) {
             $from !== '' && $to !== '' => date_label($from, 'd M Y') . ' to ' . date_label($to, 'd M Y'),
             $from !== '' => 'From ' . date_label($from, 'd M Y'),
             $to !== '' => 'Up to ' . date_label($to, 'd M Y'),
             default => 'All records',
         };
-        $collected = (float) $report['fines'] > 0 ? round(((float) $report['fines'] - (float) $report['balance']) / (float) $report['fines'] * 100) : 0;
+        $received = (float) $report['fines'] - (float) $report['balance'];
         $moneyText = fn ($value): string => money($value);
         ?>
         <section class="mb-4 pb-2">
@@ -528,16 +537,40 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
             </form>
             <?php if ($rangeError): ?><p class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span><?= e($rangeError) ?></span></p><?php endif ?>
             <?php $figures([
-        ['Issued fines', money($report['fines']), $cases . ($cases === 1 ? ' case' : ' cases') . ' issued in this period', 'shield', 'gold'],
-        ['Verified payments', money($report['paid']),
-                    $report['void_paid'] > 0 ? 'Includes ' . money($report['void_paid']) . ' paid on voided penalties' : 'Payments verified in this period', 'check', 'teal'],
-        ['Outstanding balance', money($report['balance']), $collected . '% of this period\'s fines collected', 'list', 'blue'],
+        ['Issued fines', money($report['fines']), $report['cases'] . ((int) $report['cases'] === 1 ? ' case' : ' cases') . ' issued in this period', 'shield', 'gold'],
+        ['Collection rate', (float) $report['fines'] > 0 ? round($received / (float) $report['fines'] * 100) . '%' : 'No fines', money($received) . ' of these fines collected', 'check', 'teal'],
+        ['Outstanding balance', money($report['balance']), $report['unpaid'] . ((int) $report['unpaid'] === 1 ? ' unpaid penalty' : ' unpaid penalties'), 'list', 'blue'],
     ]); ?>
             <div class="report-grid mb-3">
                 <?php report_chart('Incidents by violation type', 'Incidents that occurred in this period (violations table, COUNT).', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'No incidents occurred in this period.', null, 'bar'); ?>
                 <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations, SUM).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines were issued in this period.', $moneyText, 'bar'); ?>
                 <?php report_chart('Damage and loss fines by equipment category', 'Penalties joined with violations, borrowed items, equipment units and models (SUM).', $damageByCategory, 'Fines', 'No damage or loss fines were issued in this period.', $moneyText, 'bar'); ?>
-                <?php report_chart('Monthly issued fines', 'Non-void fines issued in each month of this period (penalties table, SUM).', $monthly, 'Fines', 'No fines were issued in this period.', $moneyText, count($monthly) > 1 ? 'line' : 'bar'); ?>
+                <section class="card card-body month-chart">
+                    <h3 class="fw-semibold mb-1">Collected and outstanding by month</h3>
+                    <p class="small text-body-secondary mb-3">Non-void fines by the month they were issued (penalties table, SUM).</p>
+                    <?php if (!$months): ?>
+                        <?php empty_state('No fines were issued in this period.'); ?>
+                    <?php else: $highest = max(1, ...array_map('floatval', array_column($months, 'fines'))); ?>
+                        <ul class="list-unstyled d-flex flex-wrap gap-3 small mb-3" aria-label="Legend">
+                            <li class="d-flex align-items-center gap-2"><span class="legend-key key-collected"></span>Collected</li>
+                            <li class="d-flex align-items-center gap-2"><span class="legend-key key-outstanding"></span>Outstanding</li>
+                        </ul>
+                        <?php foreach (array_reverse(array_slice($months, -6)) as $row):
+                            $name = date_label($row['month'] . '-01', 'M Y');
+                            $collectedWidth = round((float) $row['collected'] / $highest * 100, 2);
+                            $outstandingWidth = round((float) $row['outstanding'] / $highest * 100, 2);
+                            $summary = $name . ': ' . money($row['collected']) . ' collected, ' . money($row['outstanding']) . ' outstanding'; ?>
+                            <div class="d-flex align-items-center gap-3 py-1 month-row">
+                                <span class="small month-name"><?= e($name) ?></span>
+                                <svg class="flex-grow-1" height="18" role="img" aria-label="<?= e($summary) ?>"><title><?= e($summary) ?></title>
+                                    <?php if ($collectedWidth > 0): ?><rect class="bar-collected" width="<?= e($collectedWidth) ?>%" height="18" rx="3"/><?php endif ?>
+                                    <?php if ($outstandingWidth > 0): ?><rect class="bar-outstanding" x="<?= e($collectedWidth) ?>%" width="<?= e($outstandingWidth) ?>%" height="18" rx="3"/><?php endif ?>
+                                </svg>
+                                <strong class="small text-end month-total"><?= e(money($row['fines'])) ?></strong>
+                            </div>
+                        <?php endforeach ?>
+                    <?php endif ?>
+                </section>
             </div>
             <div class="card">
                 <div class="card-header"><h3 class="h6 mb-0">Fines issued by month</h3>

@@ -71,8 +71,9 @@ function choosePeriod(select) {
 function countCharacters(area) {
     const output = document.getElementById(area.dataset.count);
     if (output) {
-        const left = area.maxLength - area.value.length;
-        output.textContent = `${left} character${left === 1 ? '' : 's'} left.`;
+        const missing = area.minLength - area.value.trim().length;
+        const count = missing > 0 && area.value !== '' ? missing : area.maxLength - area.value.length;
+        output.textContent = `${count} ${missing > 0 && area.value !== '' ? 'more ' : ''}character${count === 1 ? '' : 's'} ${missing > 0 && area.value !== '' ? 'needed' : 'left'}.`;
     }
 }
 

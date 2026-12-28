@@ -166,8 +166,8 @@ $tilePages = match ($role) {
 <?php endif ?>
 <?php if (in_array($role, ['TECHNICAL_STAFF', 'LAB_ADMIN'], true)): ?>
     <?php
-    // Module 4 dashboard (FR407): enforcement and follow-up. Collection statistics for a chosen period
-    // are on Penalties > Reports, so no figure is calculated twice.
+    // Module 4 dashboard (FR407): enforcement, follow-up and all money received to date. How much of a chosen
+    // period's fines is collected is on Penalties > Reports, so no figure is calculated twice.
     // Follow-up counts: overdue unpaid penalties (penalties, COUNT and SUM), incidents awaiting a decision
     // (violations, COUNT) and students under an effective restriction other than a warning (restrictions, COUNT DISTINCT).
     $followUp = query("SELECT COUNT(*) AS overdue, COALESCE(SUM(fine_amount), 0) AS overdue_amount
@@ -210,8 +210,8 @@ $tilePages = match ($role) {
             <?php stat_card('Overdue penalties', (int) $followUp['overdue'], money($followUp['overdue_amount']) . ' unpaid after the due date', 'alert', 'gold'); ?>
             <?php stat_card('Incidents awaiting review', $awaitingReview, 'Open incidents without a decision', 'list', 'blue'); ?>
             <?php stat_card('Students restricted', $restricted, 'Borrowing or facility privileges revoked', 'shield', 'teal'); ?>
-            <?php // All-time verified payments from penalty_totals() above, the figure the Penalties pages use (voided penalties keep their payment).
-            stat_card('Verified Payments (RM)', money($penaltySummary['paid']), $penaltySummary['void_paid'] > 0
+            <?php // All-time verified payments from penalty_totals() above (voided penalties keep their payment).
+            stat_card('Verified payments', money($penaltySummary['paid']), $penaltySummary['void_paid'] > 0
                 ? 'All time; includes ' . money($penaltySummary['void_paid']) . ' paid on voided penalties' : 'All payments verified to date', 'check', 'teal'); ?>
         </div>
         <div class="report-grid">

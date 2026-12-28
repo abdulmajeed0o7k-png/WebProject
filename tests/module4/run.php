@@ -228,7 +228,7 @@ function try_book(Browser $student, int $space, array $slot): array
 }
 function stat_value(string $body, string $label): string
 {
-    return preg_match('/<h3(?: class="[^"]*")?>' . preg_quote($label, '/') . '<\/h3><strong>([^<]*)<\/strong>/', $body, $m) ? html_entity_decode($m[1]) : '';
+    return preg_match('/<h[23](?: class="[^"]*")?>' . preg_quote($label, '/') . '<\/h[23]><strong>([^<]*)<\/strong>/', $body, $m) ? html_entity_decode($m[1]) : '';
 }
 function money_text(float|string $amount): string
 {
@@ -334,6 +334,7 @@ check('C02', 'FR401', 'Invalid incidents are refused with a message', function (
         'deactivated student' => ['user_id' => '945', 'occurred_at' => date('Y-m-d\TH:i', strtotime('-1 hour')), 'description' => 'QA'],
         'staff account' => ['user_id' => '201', 'occurred_at' => date('Y-m-d\TH:i', strtotime('-1 hour')), 'description' => 'QA'],
         'no description' => ['user_id' => '943', 'occurred_at' => date('Y-m-d\TH:i', strtotime('-1 hour')), 'description' => '  '],
+        'meaningless description' => ['user_id' => '943', 'occurred_at' => date('Y-m-d\TH:i', strtotime('-1 hour')), 'description' => 'vythkgfvasdf'],
     ];
     $said = [];
     foreach ($cases as $name => $fields) {
@@ -393,8 +394,10 @@ check('C05', 'FR401', 'A dismissed incident is kept and cannot be penalised', fu
 $noticeRef = '';
 check('P01', 'FR402', 'Issuing a penalty stores the fine, points, due date and a unique QR reference', function () use ($staff, $pdo, &$manualId, &$noticeRef): string {
     $due = date('Y-m-d', strtotime('+10 days'));
-    status_is(issue($staff, $manualId, '30.50', $due), 303, 'Issue');
+    $response = issue($staff, $manualId, '30.50', $due);
+    status_is($response, 303, 'Issue');
     $penalty = penalty_for($pdo, $manualId);
+    expect(str_contains($response['location'], 'reference=' . $penalty['qr_reference']), 'Issuing did not open the QR receipt: ' . $response['location']);
     expect($penalty && $penalty['status'] === 'ISSUED' && (float) $penalty['fine_amount'] === 30.5, 'Fine not stored');
     expect((int) $penalty['demerit_points'] === 15 && $penalty['due_date'] === $due, 'Points or due date wrong');
     expect((bool) preg_match('/\APN-[0-9A-F]{16}\z/', $penalty['qr_reference']), 'Unexpected reference ' . $penalty['qr_reference']);
@@ -405,14 +408,14 @@ check('P01', 'FR402', 'Issuing a penalty stores the fine, points, due date and a
 });
 check('P02', 'FR402', 'Invalid penalty values are refused', function () use ($staff, $pdo, &$manualId): string {
     $id = fixture_incident($pdo, 943, 'POLICY_BREACH', 'QA invalid values');
-    foreach ([['-5', 'negative fine'], ['12.345', 'three decimals'], ['abc', 'text']] as [$fine, $name]) {
+    foreach ([['-5', 'negative fine'], ['12.345', 'three decimals'], ['abc', 'text'], ['50000.01', 'mistyped fine']] as [$fine, $name]) {
         status_is(issue($staff, $id, $fine), 422, ucfirst($name));
     }
     status_is(issue($staff, $id, '10', date('Y-m-d', strtotime('-1 day'))), 422, 'Past due date');
     status_is(issue($staff, $manualId), 422, 'Second active penalty');
     expect(!penalty_for($pdo, $id), 'An invalid penalty was stored');
     $pdo->exec("DELETE FROM violations WHERE violation_id = $id");
-    return 'negative, 3-decimal and text fines, a past due date and a second penalty refused';
+    return 'negative, 3-decimal, text and mistyped fines, a past due date and a second penalty refused';
 });
 check('P03', 'FR402', 'The receipt shows the notice and a QR code that opens the PDF', function () use ($staff, $base, &$noticeRef): string {
     $page = $staff->get('penalties', ['reference' => $noticeRef]);
@@ -634,9 +637,13 @@ check('M01', 'FR405', 'Voiding a paid penalty keeps its payment in collections o
         SUM(CASE WHEN status <> 'VOID' THEN fine_amount - paid_amount ELSE 0 END) AS balance FROM penalties");
     $page = $staff->get('penalties', ['view' => 'reports'])['body'];
     expect(stat_value($page, 'Issued fines') === money_text($sql['fines']), 'Issued fines ' . stat_value($page, 'Issued fines') . ' vs ' . money_text($sql['fines']));
-    expect(stat_value($page, 'Verified payments') === money_text($sql['paid']), 'Verified payments ' . stat_value($page, 'Verified payments') . ' vs ' . money_text($sql['paid']));
+    $rate = round(($sql['fines'] - $sql['balance']) / $sql['fines'] * 100) . '%';
+    expect(stat_value($page, 'Collection rate') === $rate, 'Collection rate ' . stat_value($page, 'Collection rate') . " vs $rate");
+    expect(stat_value($page, 'Verified payments') === '', 'Verified payments is repeated on Reports');
+    $dashboard = $staff->get('dashboard')['body'];
+    expect(stat_value($dashboard, 'Verified payments') === money_text($sql['paid']), 'Verified payments ' . stat_value($dashboard, 'Verified payments') . ' vs ' . money_text($sql['paid']));
     expect(stat_value($page, 'Outstanding balance') === money_text($sql['balance']), 'Outstanding ' . stat_value($page, 'Outstanding balance') . ' vs ' . money_text($sql['balance']));
-    expect(str_contains($page, 'paid on voided penalties'), 'The voided payment is not explained');
+    expect(str_contains($dashboard, 'paid on voided penalties'), 'The voided payment is not explained');
     expect(active_types($pdo, 944) === [], 'A restriction remains after the only penalty was voided');
     return sprintf('fines %s, payments %s (includes RM 20.00 voided), balance %s; no restriction left',
         money_text($sql['fines']), money_text($sql['paid']), money_text($sql['balance']));
@@ -681,10 +688,10 @@ check('S02', 'FR401', 'Incident register search', function () use ($staff, $pdo)
 // Reports and dashboard -------------------------------------------------------------------------------------------
 check('R01', 'FR407', 'Reports use SQL totals, a period filter and drawn charts', function () use ($staff, $pdo): string {
     $page = $staff->get('penalties', ['view' => 'reports'])['body'];
-    foreach (['Incidents by violation type', 'Issued fines by violation type', 'Damage and loss fines by equipment category', 'Monthly issued fines'] as $chart) {
+    foreach (['Incidents by violation type', 'Issued fines by violation type', 'Damage and loss fines by equipment category', 'Collected and outstanding by month'] as $chart) {
         expect(str_contains($page, $chart), "Missing chart $chart");
     }
-    expect(substr_count($page, 'class="chart-canvas"') >= 4, 'Fewer than four drawn charts');
+    expect(substr_count($page, 'class="chart-canvas"') >= 3 && str_contains($page, 'class="bar-collected"') && str_contains($page, 'class="bar-outstanding"'), 'Fewer than four drawn charts');
     $categories = rows($pdo, "SELECT m.category, SUM(p.fine_amount) AS fines FROM penalties p JOIN violations v ON v.violation_id = p.violation_id
         JOIN borrowing_items i ON i.borrowing_item_id = v.borrowing_item_id JOIN equipment e ON e.equipment_id = i.equipment_id
         JOIN equipment_models m ON m.model_id = e.model_id WHERE p.status <> 'VOID' AND v.violation_type = 'DAMAGE_LOSS' GROUP BY m.category");

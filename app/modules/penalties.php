@@ -7,6 +7,9 @@ const PENALTY_FILTERS = ['ISSUED', 'OVERDUE', 'PAID', 'VOID'];
 const INCIDENT_FILTERS = ['OPEN', 'PENALIZED', 'DISMISSED'];
 // The proposal's sample restriction runs one semester from 28 Nov 2026 to 28 Feb 2027: three calendar months.
 const SEMESTER_MONTHS = 3;
+// A typing-error guard, not a tariff: no single laboratory item is worth more than this.
+const MAX_FINE = 50000;
+const MIN_DESCRIPTION = 10;
 
 // $search comes from penalty_filters(): a keyword, a status and a violation type (FR401 search).
 function penalty_rows(array $user, string $reference = '', array $search = []): array
@@ -141,13 +144,28 @@ function manage_penalties(array $staff): void
     });
     set_flash($message);
     // Payment and void forms live in History and Payments or on a receipt page; return there.
-    // Incident actions return to Review and Issue, the page's default section.
+    // Issuing a penalty opens its QR receipt, ready for the student to scan. The other incident actions
+    // return to Review and Issue, the page's default section.
     $reference = input('reference', $_GET);
+    if ($action === 'issue_penalty') {
+        redirect('penalties', ['reference' => (string) query("SELECT qr_reference FROM penalties WHERE violation_id = ? AND status <> 'VOID'",
+            [(int) input('id')])->fetchColumn()]);
+    }
     redirect('penalties', match (true) {
         !in_array($action, ['record_payment', 'void_penalty'], true) => [],
         $reference !== '' => ['reference' => $reference],
         default => ['view' => 'history'],
     });
+}
+
+// A description another person can act on: a student reads it on the receipt, and it is the evidence for the penalty.
+function incident_description(): string
+{
+    $description = field('description', 'Incident description', 2000);
+    if (mb_strlen($description) < MIN_DESCRIPTION || !preg_match('/\p{L}\S*\s+\S/u', $description)) {
+        throw new FormError('Describe what happened in a short sentence, for example "Ate food at workstation 12".');
+    }
+    return $description;
 }
 
 function create_policy_incident(array $staff): string
@@ -163,7 +181,7 @@ function create_policy_incident(array $staff): string
     if (!$occurred || $occurred->format('Y-m-d\TH:i') !== $occurredInput || $occurred > new DateTimeImmutable()) {
         throw new FormError('Enter an incident time that is not in the future.');
     }
-    $description = field('description', 'Incident description', 2000);
+    $description = incident_description();
     query("INSERT INTO violations (user_id, violation_type, occurred_at, description, source_reference)
         VALUES (?, 'POLICY_BREACH', ?, ?, ?)", [$studentId, $occurred->format('Y-m-d H:i:s'), $description, resource_reference('IN')]);
     $id = (int) db()->lastInsertId();
@@ -181,7 +199,7 @@ function update_incident(array $staff): string
     if (!$violation || $violation['status'] !== 'OPEN') {
         throw new FormError('Only an open incident that has not been penalised can be edited.');
     }
-    $description = field('description', 'Incident description', 2000);
+    $description = incident_description();
     $occurred = $violation['occurred_at'];
     if ($violation['borrowing_item_id'] === null) {
         $occurredInput = input('occurred_at');
@@ -222,6 +240,9 @@ function issue_penalty(array $staff): string
     $fine = input('fine_amount');
     if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/D', $fine) || (float) $fine < 0) {
         throw new FormError('Enter a valid non-negative fine amount with up to two decimal places.');
+    }
+    if ((float) $fine > MAX_FINE) {
+        throw new FormError('The fine cannot be more than ' . money(MAX_FINE) . '. Check the amount for extra digits.');
     }
     $due = input('due_date');
     $dueDate = DateTimeImmutable::createFromFormat('!Y-m-d', $due);
