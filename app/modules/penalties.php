@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 const VIOLATION_TYPES = ['LATE_RETURN', 'POLICY_BREACH', 'DAMAGE_LOSS'];
-// Penalty statuses a search accepts. OVERDUE is derived: an issued penalty that is unpaid after its due date.
+// Penalty statuses a search accepts. OVERDUE is derived: see penalty_overdue().
 const PENALTY_FILTERS = ['ISSUED', 'OVERDUE', 'PAID', 'VOID'];
 const INCIDENT_FILTERS = ['OPEN', 'PENALIZED', 'DISMISSED'];
 // The proposal's sample restriction runs one semester from 28 Nov 2026 to 28 Feb 2027: three calendar months.
@@ -30,7 +30,7 @@ function penalty_rows(array $user, string $reference = '', array $search = []): 
     }
     $status = $search['status'] ?? '';
     if ($status === 'OVERDUE') {
-        $filters[] = "p.status = 'ISSUED' AND p.due_date < CURDATE()";
+        $filters[] = "p.status = 'ISSUED' AND p.fine_amount > 0 AND p.due_date < CURDATE()";
     } elseif ($status !== '') {
         $filters[] = 'p.status = ?';
         $params[] = $status;
@@ -82,6 +82,12 @@ function incident_rows(array $search): array
     $where = $filters ? 'WHERE ' . implode(' AND ', $filters) : '';
     return query("SELECT v.*, u.full_name, u.university_id FROM violations v JOIN users u USING (user_id)
         $where ORDER BY v.occurred_at DESC, v.violation_id DESC", $params)->fetchAll();
+}
+
+// An issued penalty whose fine is still unpaid after its due date. A penalty without a fine has nothing to pay.
+function penalty_overdue(array $penalty): bool
+{
+    return $penalty['status'] === 'ISSUED' && (float) $penalty['fine_amount'] > 0 && $penalty['due_date'] < date('Y-m-d');
 }
 
 // A student's current demerit total: every penalty that is not void.
@@ -269,7 +275,7 @@ function issue_penalty(array $staff): string
     }
     $penaltyId = (int) db()->lastInsertId();
     query("UPDATE violations SET status = 'PENALIZED' WHERE violation_id = ?", [$violationId]);
-    sync_demerit_restriction((int) $violation['user_id']);
+    sync_demerit_restriction((int) $violation['user_id'], $replaces ? 'REPLACEMENT' : 'NEW');
     audit((int) $staff['user_id'], 'penalties', $penaltyId, 'ISSUE_PENALTY',
         'Issued ' . money($fine) . " penalty with $points demerit points for " . $violation['full_name'] . '.'
         . ($replaces ? ' Replaces voided penalty ' . $replaces . '.' : ''));
@@ -282,6 +288,9 @@ function record_penalty_payment(array $staff): string
     $penalty = query("SELECT * FROM penalties WHERE penalty_id = ? FOR UPDATE", [$penaltyId])->fetch();
     if (!$penalty || $penalty['status'] !== 'ISSUED') {
         throw new FormError('Only an unpaid issued penalty can receive a payment record.');
+    }
+    if ((float) $penalty['fine_amount'] <= 0) {
+        throw new FormError('This penalty has no fine, so there is no payment to record.');
     }
     $receipt = strtoupper(field('payment_receipt', 'Payment receipt reference', 100));
     // A payment receipt identifies the bursary transaction, so it can never be a penalty's own QR reference.
@@ -342,7 +351,7 @@ function delete_incident(array $staff): string
         throw new FormError('Select a valid incident to delete.');
     }
 
-    $violation = query('SELECT v.status, v.violation_type, v.borrowing_item_id, v.user_id, p.penalty_id
+    $violation = query('SELECT v.status, v.violation_type, v.borrowing_item_id, v.user_id, v.occurred_at, v.description, p.penalty_id
         FROM violations v LEFT JOIN penalties p ON p.violation_id = v.violation_id
         WHERE v.violation_id = ? FOR UPDATE', [$violationId])->fetch();
     if (!$violation || !incident_can_be_deleted($violation)) {
@@ -351,7 +360,8 @@ function delete_incident(array $staff): string
 
     query('DELETE FROM violations WHERE violation_id = ?', [$violationId]);
     audit((int) $staff['user_id'], 'violations', $violationId, 'DELETE_INCIDENT',
-        sprintf('Deleted open %s incident for account %d.', $violation['violation_type'], $violation['user_id']));
+        sprintf('Deleted open %s incident for account %d. Occurred %s; description: %s',
+            $violation['violation_type'], $violation['user_id'], $violation['occurred_at'], $violation['description']));
     return 'Incident deleted.';
 }
 
@@ -366,7 +376,7 @@ function void_penalty(array $staff): string
     }
     query("UPDATE penalties SET status = 'VOID', void_reason = ?, voided_at = NOW() WHERE penalty_id = ?", [$reason, $penaltyId]);
     query("UPDATE violations SET status = 'OPEN' WHERE violation_id = ?", [$penalty['violation_id']]);
-    sync_demerit_restriction((int) $penalty['user_id'], false);
+    sync_demerit_restriction((int) $penalty['user_id'], 'VOID');
     audit((int) $staff['user_id'], 'penalties', $penaltyId, 'VOID_PENALTY', $reason);
     return 'Penalty voided and the affected restriction recalculated.';
 }
@@ -380,9 +390,10 @@ function void_penalty(array $staff): string
 //   above 80: all laboratory privileges revoked for the remaining study duration (no end date).
 // Generated restrictions have an identifiable reason, so this function never changes a manual restriction.
 // When a recalculation keeps the same restriction type, its original dates are kept and only the
-// recorded point total is updated, so correcting a penalty never extends a suspension.
-// A suspension past its end date has been served: it is marked EXPIRED. A new penalty then starts a new
-// suspension, but voiding a penalty never brings a served one back.
+// recorded point total is updated.
+// A suspension past its end date has been served: it is marked EXPIRED. A new penalty then starts a new one.
+// A correction never restarts a suspension: voiding a penalty, or replacing a voided one, restores the earlier
+// restriction with its original dates (see restore_restriction) and never brings a served one back.
 function demerit_rules(int $points): array
 {
     $twoSemesters = ['BORROWING_AND_BOOKING', '+' . (2 * SEMESTER_MONTHS) . ' months', 'Hardware borrowing and room booking revoked for two semesters.'];
@@ -397,13 +408,15 @@ function demerit_rules(int $points): array
     };
 }
 
-function sync_demerit_restriction(int $studentId, bool $newPenalty = true): void
+// $cause is NEW (a first penalty for an incident), VOID, or REPLACEMENT (a penalty for an incident whose earlier one was voided).
+function sync_demerit_restriction(int $studentId, string $cause): void
 {
     // One recalculation at a time per student, so two staff members cannot both create a restriction.
     query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [$studentId]);
     $served = query("UPDATE restrictions SET status = 'EXPIRED' WHERE user_id = ? AND status = 'ACTIVE'
         AND reason LIKE 'Demerit point total:%' AND end_date < CURDATE()", [$studentId])->rowCount() > 0
-        || (bool) query("SELECT 1 FROM restrictions WHERE user_id = ? AND status = 'EXPIRED' LIMIT 1", [$studentId])->fetchColumn();
+        || (bool) query("SELECT 1 FROM restrictions WHERE user_id = ? AND status = 'EXPIRED'
+            AND reason LIKE 'Demerit point total:%' LIMIT 1", [$studentId])->fetchColumn();
     $points = demerit_total($studentId);
     $rules = [];
     foreach (demerit_rules($points) as [$type, $length, $text]) {
@@ -411,11 +424,15 @@ function sync_demerit_restriction(int $studentId, bool $newPenalty = true): void
     }
     $active = query("SELECT * FROM restrictions WHERE user_id = ? AND status = 'ACTIVE'
         AND reason LIKE 'Demerit point total:%' FOR UPDATE", [$studentId])->fetchAll();
-    if (!$newPenalty && $served && !$active) {
+    if ($cause === 'VOID' && $served && !$active) {
         return;
     }
     foreach ($active as $restriction) {
         $type = $restriction['restriction_type'];
+        if ($cause === 'VOID' && $restriction['end_date'] !== null && !penalty_issued_since($studentId, $restriction['start_date'])) {
+            // The voided penalty started this suspension, so it ends here and its type is not applied again.
+            unset($rules[$type]);
+        }
         if (isset($rules[$type])) {
             if ($restriction['reason'] !== $rules[$type][1]) {
                 query('UPDATE restrictions SET reason = ? WHERE restriction_id = ?', [$rules[$type][1], $restriction['restriction_id']]);
@@ -426,7 +443,33 @@ function sync_demerit_restriction(int $studentId, bool $newPenalty = true): void
         query("UPDATE restrictions SET status = 'LIFTED' WHERE restriction_id = ?", [$restriction['restriction_id']]);
     }
     foreach ($rules as $type => [$length, $reason]) {
+        if ($cause !== 'NEW' && restore_restriction($studentId, $type, $reason, $cause)) {
+            continue;
+        }
         query('INSERT INTO restrictions (user_id, restriction_type, start_date, end_date, reason) VALUES (?,?,?,?,?)',
             [$studentId, $type, date('Y-m-d'), $length ? date('Y-m-d', strtotime($length)) : null, $reason]);
     }
+}
+
+function penalty_issued_since(int $studentId, string $date): bool
+{
+    return (bool) query("SELECT 1 FROM penalties p JOIN violations v USING (violation_id)
+        WHERE v.user_id = ? AND p.status <> 'VOID' AND p.issued_at >= ? LIMIT 1", [$studentId, $date])->fetchColumn();
+}
+
+// For a correction: puts the student's latest generated restriction of this type back in force with its original dates.
+// Returns true when nothing more is needed, false when a new restriction must be created.
+function restore_restriction(int $studentId, string $type, string $reason, string $cause): bool
+{
+    $earlier = query("SELECT restriction_id, end_date, status FROM restrictions WHERE user_id = ? AND restriction_type = ?
+        AND reason LIKE 'Demerit point total:%' ORDER BY restriction_id DESC LIMIT 1", [$studentId, $type])->fetch();
+    if (!$earlier) {
+        return false;
+    }
+    if ($earlier['end_date'] === null || $earlier['end_date'] >= date('Y-m-d')) {
+        query("UPDATE restrictions SET status = 'ACTIVE', reason = ? WHERE restriction_id = ?", [$reason, $earlier['restriction_id']]);
+        return true;
+    }
+    // It has ended. A void adds nothing; a replacement starts a new suspension unless this one was served.
+    return $cause === 'VOID' || $earlier['status'] === 'EXPIRED';
 }

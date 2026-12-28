@@ -59,14 +59,15 @@ function rebuild_database(array $config, string $database): PDO
     $pdo->exec("SET time_zone = '+08:00'");
 
     // QA students share the demo password. 941 is the threshold student, 942 the integration student,
-    // 943 the CRUD student, 944 the payment student and 945 is deactivated.
+    // 943 the CRUD student, 944 the payment student, 945 is deactivated and 946 the accounting student.
     $pdo->exec("INSERT INTO users (user_id, university_id, full_name, email, password_hash, role, account_status, approved_at, programme)
         SELECT id, uid, name, mail, (SELECT password_hash FROM users WHERE user_id = 101), 'STUDENT', state, NOW(), 'QA programme'
         FROM (SELECT 941 AS id, 'QA4001' AS uid, 'QA Threshold Student' AS name, 'qa4001@test.invalid' AS mail, 'ACTIVE' AS state
             UNION ALL SELECT 942, 'QA4002', 'QA Integration Student', 'qa4002@test.invalid', 'ACTIVE'
             UNION ALL SELECT 943, 'QA4003', 'QA Incident Student', 'qa4003@test.invalid', 'ACTIVE'
             UNION ALL SELECT 944, 'QA4004', 'QA Payment Student 50%_', 'qa4004@test.invalid', 'ACTIVE'
-            UNION ALL SELECT 945, 'QA4005', 'QA Deactivated Student', 'qa4005@test.invalid', 'DEACTIVATED') AS qa");
+            UNION ALL SELECT 945, 'QA4005', 'QA Deactivated Student', 'qa4005@test.invalid', 'DEACTIVATED'
+            UNION ALL SELECT 946, 'QA4006', 'QA Accounting Student', 'qa4006@test.invalid', 'ACTIVE') AS qa");
     $pdo->exec("INSERT INTO borrowing_clearances (student_id, student_id_document, enrolment_document, status, reviewed_by, reviewed_at)
         VALUES (941, 'qa.pdf', 'qa.pdf', 'APPROVED', 201, NOW()), (942, 'qa.pdf', 'qa.pdf', 'APPROVED', 201, NOW())");
     $values = [];
@@ -367,10 +368,13 @@ check('C03', 'FR401', 'Staff correct an open incident; the old details stay in t
 check('C04', 'FR401', 'Only a manual, unissued incident can be deleted', function () use ($staff, $pdo): string {
     $mistake = fixture_incident($pdo, 943, 'POLICY_BREACH', 'QA recorded by mistake');
     $pdo->exec("UPDATE violations SET source_reference = 'IN-QA4-DELETE' WHERE violation_id = $mistake");
+    $occurred = value($pdo, 'SELECT occurred_at FROM violations WHERE violation_id = ?', [$mistake]);
     $response = $staff->post('penalties', ['action' => 'delete_incident', 'id' => (string) $mistake], ['view' => 'review']);
     status_is($response, 303, 'Delete');
     expect(!value($pdo, 'SELECT 1 FROM violations WHERE violation_id = ?', [$mistake]), 'Not deleted');
-    expect((int) value($pdo, "SELECT COUNT(*) FROM audit_logs WHERE record_id = ? AND action = 'DELETE_INCIDENT'", [$mistake]) === 1, 'Deletion not audited');
+    $log = rows($pdo, "SELECT description FROM audit_logs WHERE record_id = ? AND action = 'DELETE_INCIDENT'", [$mistake]);
+    expect(count($log) === 1, 'Deletion not audited');
+    expect(str_contains($log[0]['description'], 'QA recorded by mistake') && str_contains($log[0]['description'], $occurred), 'The audit entry lacks the time or description: ' . $log[0]['description']);
     // Equipment incidents (from Module 3) and penalised incidents are kept.
     $damage = fixture_incident($pdo, 943, 'DAMAGE_LOSS', 'QA damage');
     $refused = $staff->post('penalties', ['action' => 'delete_incident', 'id' => (string) $damage], ['view' => 'review']);
@@ -378,7 +382,7 @@ check('C04', 'FR401', 'Only a manual, unissued incident can be deleted', functio
     $demo = $staff->post('penalties', ['action' => 'delete_incident', 'id' => '1301'], ['view' => 'review']);
     status_is($demo, 422, 'Delete a penalised incident');
     $pdo->exec("DELETE FROM violations WHERE violation_id = $damage");
-    return 'manual incident deleted and audited; damage and penalised incidents refused';
+    return 'manual incident deleted, its time and description audited; damage and penalised incidents refused';
 });
 check('C05', 'FR401', 'A dismissed incident is kept and cannot be penalised', function () use ($staff, $pdo): string {
     $id = fixture_incident($pdo, 943, 'POLICY_BREACH', 'QA to dismiss');
@@ -580,6 +584,78 @@ check('D08', 'FR404', 'A new penalty restricts again after a served suspension; 
     $pdo->exec('DELETE FROM restrictions WHERE user_id = 944');
     return '20 points served, then 30 points: borrowing revoked again; voiding afterwards adds nothing';
 });
+$correct = function (int $incident) use ($staff, $pdo): void {
+    status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => (string) penalty_for($pdo, $incident)['penalty_id'], 'void_reason' => 'QA: correction.'], ['view' => 'history']), 303, 'Void');
+};
+// Moves a student's active generated suspension, and the penalty that started it, to other dates.
+$backdate = function (int $student, int $incident, int $startedDaysAgo, int $endsInDays) use ($pdo): array {
+    $pdo->exec("UPDATE penalties SET issued_at = NOW() - INTERVAL $startedDaysAgo DAY WHERE violation_id = $incident AND status <> 'VOID'");
+    $pdo->exec("UPDATE restrictions SET start_date = CURDATE() - INTERVAL $startedDaysAgo DAY, end_date = CURDATE() + INTERVAL $endsInDays DAY
+        WHERE user_id = $student AND status = 'ACTIVE' AND reason LIKE 'Demerit point total:%'");
+    return row($pdo, "SELECT restriction_id, restriction_type, start_date, end_date FROM restrictions WHERE user_id = ? AND status = 'ACTIVE'
+        AND reason LIKE 'Demerit point total:%'", [$student]);
+};
+$inForce = fn (int $student): array => rows($pdo, "SELECT restriction_id, restriction_type, start_date, end_date FROM restrictions
+    WHERE user_id = ? AND status = 'ACTIVE' AND reason LIKE 'Demerit point total:%'", [$student]);
+$clearStudent = function (int $student) use ($pdo): void {
+    $pdo->exec("DELETE p FROM penalties p JOIN violations v USING (violation_id) WHERE v.user_id = $student");
+    $pdo->exec("DELETE FROM violations WHERE user_id = $student");
+    $pdo->exec("DELETE FROM restrictions WHERE user_id = $student");
+};
+check('D10', 'FR406', 'A void and a replacement keep the original suspension dates', function () use ($staff, $pdo, $correct, $backdate, $inForce, $clearStudent): string {
+    $pdo->exec("INSERT INTO restrictions (user_id, restriction_type, start_date, reason) VALUES (944, 'WARNING', CURDATE(), 'QA manual restriction')");
+    $first = fixture_incident($pdo, 944, 'DAMAGE_LOSS', 'QA original suspension');
+    status_is(issue($staff, $first, '5.00'), 303, 'First');
+    $borrowing = $backdate(944, $first, 80, 10);
+    foreach (['QA second', 'QA mistake'] as $note) {
+        $mistake = fixture_incident($pdo, 944, 'POLICY_BREACH', $note);
+        status_is(issue($staff, $mistake, '5.00'), 303, $note);
+    }
+    $both = $backdate(944, $mistake, 3, 100);
+    expect($borrowing['restriction_type'] === 'BORROWING' && $both['restriction_type'] === 'BORROWING_AND_BOOKING', 'Setup: ' . json_encode([$borrowing, $both]));
+    $correct($mistake);
+    expect($inForce(944) === [$borrowing], 'After the void: ' . json_encode($inForce(944)));
+    status_is(issue($staff, $mistake, '5.00'), 303, 'Replacement');
+    expect($inForce(944) === [$both], 'After the replacement: ' . json_encode($inForce(944)));
+    $reason = value($pdo, 'SELECT reason FROM restrictions WHERE restriction_id = ?', [$both['restriction_id']]);
+    expect(str_starts_with($reason, 'Demerit point total: 50.'), "Reason: $reason");
+    expect((int) value($pdo, "SELECT COUNT(*) FROM restrictions WHERE user_id = 944 AND reason = 'QA manual restriction' AND status = 'ACTIVE'") === 1, 'A manual restriction was changed');
+    $clearStudent(944);
+    return '50 → 35 → 50 points: the same two restrictions return with their own dates; manual restriction untouched';
+});
+check('D11', 'FR406', 'A suspension started by a voided penalty is lifted after an earlier one was served', function () use ($staff, $pdo, $correct, $backdate, $inForce, $clearStudent): string {
+    $served = fixture_incident($pdo, 944, 'DAMAGE_LOSS', 'QA served');
+    status_is(issue($staff, $served, '5.00'), 303, 'First');
+    $backdate(944, $served, 100, -5);
+    $mistake = fixture_incident($pdo, 944, 'LATE_RETURN', 'QA mistake after serving');
+    status_is(issue($staff, $mistake, '5.00'), 303, 'Second');
+    $started = $inForce(944);
+    expect(count($started) === 1 && $started[0]['start_date'] === date('Y-m-d'), 'The new penalty did not start a suspension');
+    $correct($mistake);
+    expect($inForce(944) === [], 'Still suspended: ' . json_encode($inForce(944)));
+    status_is(issue($staff, $mistake, '5.00'), 303, 'Replacement');
+    expect($inForce(944) === $started, 'The replacement did not restore the suspension: ' . json_encode($inForce(944)));
+    $clearStudent(944);
+    return 'served, new suspension, void lifts it, replacement restores it with the same dates';
+});
+check('D12', 'FR406', 'Replacing a penalty never repeats a served suspension, but applies one that was never served', function () use ($staff, $pdo, $correct, $backdate, $inForce, $clearStudent): string {
+    $incident = fixture_incident($pdo, 944, 'DAMAGE_LOSS', 'QA replace after serving');
+    status_is(issue($staff, $incident, '5.00'), 303, 'First');
+    $backdate(944, $incident, 100, -5);
+    $correct($incident);
+    status_is(issue($staff, $incident, '5.00'), 303, 'Replacement');
+    expect($inForce(944) === [], 'A served suspension was repeated: ' . json_encode($inForce(944)));
+    $clearStudent(944);
+    $incident = fixture_incident($pdo, 944, 'DAMAGE_LOSS', 'QA lifted before it was served');
+    status_is(issue($staff, $incident, '5.00'), 303, 'First, second case');
+    $correct($incident);
+    $pdo->exec("UPDATE restrictions SET start_date = CURDATE() - INTERVAL 100 DAY, end_date = CURDATE() - INTERVAL 5 DAY WHERE user_id = 944");
+    status_is(issue($staff, $incident, '5.00'), 303, 'Replacement, second case');
+    $now = $inForce(944);
+    expect(count($now) === 1 && $now[0]['start_date'] === date('Y-m-d') && $now[0]['end_date'] === date('Y-m-d', strtotime('+3 months')), 'No new suspension: ' . json_encode($now));
+    $clearStudent(944);
+    return 'EXPIRED: nothing added; LIFTED and past its end date: a new three-month suspension';
+});
 check('D09', 'UC08', 'Review shows the return inspection evidence', function () use ($staff): string {
     $page = $staff->get('penalties', ['view' => 'review'])['body'];
     expect(str_contains($page, 'Controller casing scratched.') && str_contains($page, 'FK-VR-002') && str_contains($page, 'BR-DEMO-1102'), 'Evidence missing');
@@ -649,6 +725,57 @@ check('M01', 'FR405', 'Voiding a paid penalty keeps its payment in collections o
         money_text($sql['fines']), money_text($sql['paid']), money_text($sql['balance']));
 });
 
+check('M02', 'FR405', 'A penalty without a fine is never overdue or unpaid', function () use ($staff, $labAdmin, $base, $pdo, $clearStudent): string {
+    $clearStudent(946);
+    $unpaid = fn (): string => preg_match('/(\d+) unpaid penalt/', $staff->get('penalties', ['view' => 'reports'])['body'], $m) ? $m[1] : '';
+    $overdueCard = fn (): string => stat_value($staff->get('dashboard')['body'], 'Overdue penalties');
+    [$unpaidBefore, $overdueBefore] = [$unpaid(), $overdueCard()];
+    $id = fixture_incident($pdo, 946, 'POLICY_BREACH', 'QA no fine');
+    status_is(issue($staff, $id, '0'), 303, 'Issue RM 0');
+    $pdo->exec("UPDATE penalties SET issued_at = NOW() - INTERVAL 20 DAY, due_date = CURDATE() - INTERVAL 3 DAY WHERE violation_id = $id");
+    $penalty = penalty_for($pdo, $id);
+    $search = $staff->get('penalties', ['view' => 'history', 'status' => 'OVERDUE'])['body'];
+    expect(!str_contains($search, $penalty['qr_reference']), 'Listed by the overdue filter');
+    $history = $staff->get('penalties', ['view' => 'history', 'q' => $penalty['qr_reference']])['body'];
+    $receipt = $staff->get('penalties', ['reference' => $penalty['qr_reference']])['body'];
+    foreach (['history' => $history, 'receipt' => $receipt] as $name => $body) {
+        expect(str_contains($body, $penalty['qr_reference']) && !str_contains($body, '>Overdue</span>') && !str_contains($body, 'record_payment-' . $penalty['penalty_id']), "Overdue or payable on the $name");
+    }
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id'], 'payment_receipt' => 'BURSARY-QA4-ZERO', 'paid_amount' => '0'], ['view' => 'history']), 422, 'Payment for RM 0');
+    expect(penalty_for($pdo, $id)['status'] === 'ISSUED', 'A payment was stored');
+    $student = new Browser($base);
+    $student->signIn('QA4006');
+    $page = $student->get('penalties')['body'];
+    expect(str_contains($page, $penalty['qr_reference']) && !str_contains($page, 'past the due date') && !str_contains($page, '>Overdue</span>'), 'The student page calls it overdue');
+    expect($unpaid() === $unpaidBefore && $overdueCard() === $overdueBefore, 'Counted on the reports or dashboard');
+    // The same penalty with a fine is overdue, so the checks above can fail.
+    $pdo->exec("UPDATE penalties SET fine_amount = 1 WHERE violation_id = $id");
+    expect(str_contains($student->get('penalties')['body'], 'past the due date') && $overdueCard() === (string) ((int) $overdueBefore + 1), 'A real overdue fine is not reported');
+    $clearStudent(946);
+    return 'search, history, receipt, student page, dashboard and reports; payment refused; the same penalty with RM 1 is overdue';
+});
+check('M03', 'UC09', 'Payments received follow the payment date and include voided penalties', function () use ($staff, $pdo, $clearStudent): string {
+    foreach ([['QA paid in period', '11.00'], ['QA paid then voided', '7.00']] as $n => [$note, $fine]) {
+        $id = fixture_incident($pdo, 946, 'LATE_RETURN', $note);
+        status_is(issue($staff, $id, $fine), 303, 'Issue');
+        $penalty = (string) penalty_for($pdo, $id)['penalty_id'];
+        status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $penalty, 'payment_receipt' => "BURSARY-QA4-020$n", 'paid_amount' => $fine], ['view' => 'history']), 303, 'Pay');
+        // Issued in January and paid on 28 February 2024, late in the day.
+        $pdo->exec("UPDATE penalties SET issued_at = '2024-01-10 09:00:00', paid_at = '2024-02-28 23:30:00' WHERE penalty_id = $penalty");
+    }
+    status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => $penalty, 'void_reason' => 'QA: void after payment.'], ['view' => 'history']), 303, 'Void');
+    $report = fn (string $from, string $to): string => $staff->get('penalties', ['view' => 'reports', 'from' => $from, 'to' => $to])['body'];
+    $paidPeriod = $report('2024-02-01', '2024-02-28');
+    $issuePeriod = $report('2024-01-01', '2024-01-31');
+    expect(stat_value($paidPeriod, 'Payments received') === 'RM 18.00' && str_contains($paidPeriod, 'includes RM 7.00 on penalties voided later'), 'February: ' . stat_value($paidPeriod, 'Payments received'));
+    expect(stat_value($paidPeriod, 'Issued fines') === 'RM 0.00', 'February fines: ' . stat_value($paidPeriod, 'Issued fines'));
+    expect(stat_value($issuePeriod, 'Payments received') === 'RM 0.00' && stat_value($issuePeriod, 'Issued fines') === 'RM 11.00', 'January: ' . stat_value($issuePeriod, 'Payments received'));
+    $all = $staff->get('penalties', ['view' => 'reports'])['body'];
+    expect(stat_value($all, 'Payments received') === money_text(value($pdo, 'SELECT SUM(paid_amount) FROM penalties')), 'All records differ from SQL');
+    $clearStudent(946);
+    return 'issue month RM 0.00, payment month RM 18.00 (RM 7.00 voided), all records match SQL';
+});
+
 // Search ------------------------------------------------------------------------------------------------------------
 check('S01', 'FR401', 'Penalty search by keyword, status and type', function () use ($staff, $pdo, &$noticeRef): string {
     $byId = $staff->get('penalties', ['view' => 'history', 'q' => 'QA4002'])['body'];
@@ -709,8 +836,9 @@ check('R01', 'FR407', 'Reports use SQL totals, a period filter and drawn charts'
     return count($categories) . ' damage categories match SQL; future period RM 0.00; reversed period reported';
 });
 check('R02', 'FR407', 'The staff dashboard shows enforcement figures from SQL', function () use ($staff, $labAdmin, $pdo): string {
+    $pdo->exec('UPDATE users SET programme = NULL WHERE user_id = 943');
     $page = $staff->get('dashboard')['body'];
-    $overdue = (int) value($pdo, "SELECT COUNT(*) FROM penalties WHERE status = 'ISSUED' AND due_date < CURDATE()");
+    $overdue = (int) value($pdo, "SELECT COUNT(*) FROM penalties WHERE status = 'ISSUED' AND fine_amount > 0 AND due_date < CURDATE()");
     $open = (int) value($pdo, "SELECT COUNT(*) FROM violations WHERE status = 'OPEN'");
     $restricted = (int) value($pdo, "SELECT COUNT(DISTINCT user_id) FROM restrictions WHERE status = 'ACTIVE' AND start_date <= CURDATE()
         AND (end_date IS NULL OR end_date >= CURDATE()) AND restriction_type <> 'WARNING'");
@@ -721,9 +849,15 @@ check('R02', 'FR407', 'The staff dashboard shows enforcement figures from SQL', 
         WHERE p.status <> 'VOID' GROUP BY u.user_id, u.full_name ORDER BY points DESC, SUM(p.fine_amount - p.paid_amount) DESC, u.full_name LIMIT 1");
     expect((bool) preg_match('/Highest demerit totals.*?' . preg_quote($top['full_name'], '/') . '.*?<strong>' . $top['points'] . '<\/strong>/s', $page), 'Top student is not ' . $top['full_name']);
     expect(str_contains($page, 'data-chart="line" data-title="Violation trend"') && str_contains($page, 'data-chart="bar" data-title="Enforcement in force"'), 'Charts missing');
+    $programmes = rows($pdo, "SELECT IFNULL(u.programme, 'Programme not recorded') AS name, COUNT(*) AS total FROM penalties p
+        JOIN violations v USING (violation_id) JOIN users u ON u.user_id = v.user_id WHERE p.status <> 'VOID' GROUP BY u.programme");
+    expect(in_array('Programme not recorded', array_column($programmes, 'name'), true), 'No penalty without a programme to test');
+    foreach ($programmes as $programme) {
+        expect((bool) preg_match('/<h3>Penalties by programme<\/h3>.*?<span>' . preg_quote($programme['name'], '/') . '<\/span><strong>' . $programme['total'] . '<\/strong>/s', $page), 'Programme ' . $programme['name'] . ' differs from SQL');
+    }
     $lab = $labAdmin->get('dashboard')['body'];
     expect(str_contains($lab, 'Penalty enforcement') && str_contains($lab, 'Highest demerit totals'), 'The lab administrator dashboard lacks the section');
-    return "overdue $overdue, awaiting $open, restricted $restricted; top {$top['full_name']} ({$top['points']}); line and bar charts; lab administrator too";
+    return "overdue $overdue, awaiting $open, restricted $restricted; top {$top['full_name']} ({$top['points']}); " . count($programmes) . ' programmes match SQL; line and bar charts; lab administrator too';
 });
 
 // ---------------------------------------------------------------------------------------------------------------

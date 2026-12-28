@@ -766,6 +766,13 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .bar-outstanding { fill: var(--outstanding); stroke: var(--surface); stroke-width: 2px; }
 .empty-note { max-width: 52ch; }
 
+/* Penalty charts on the dashboard share one row, so their cards are equally tall. */
+.penalty-charts .report-chart { height: 100%; }
+/* Four cards: two by two where one row does not fit, so no empty cell is left. */
+@media (min-width: 500px) and (max-width: 1180px) {
+    .penalty-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* Demerit steps from Table 3. Widths follow the point ranges, and each step fills as points add up. */
 .demerit-track { display: grid; grid-template-columns: 20fr 30fr 30fr 20fr; gap: .4rem; }
 .demerit-step { --step: var(--gold); min-width: 0; }
@@ -779,15 +786,22 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .demerit-step.is-current strong { color: var(--ink); font-weight: 600; }
 .form-dialog .form-text + .form-label { margin-top: .9rem; }
 
-/* Penalties: tables. Stacked actions keep every button inside the history table on laptop screens. */
+/* Penalties: tables. On laptop screens the main action takes its own line above Void and Receipt; on narrower ones all three stack. */
 .month-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
-@container (max-width: 930px) {
+@container (max-width: 1040px) {
     .penalty-table :is(th, td) { padding-inline: .45rem; font-size: .88rem; }
+    .penalty-table :is(th, td):first-child { padding-left: 1.1rem; }
+    .penalty-table :is(th, td):last-child { padding-right: 1.1rem; }
     .penalty-table .ref { font-size: .78rem; }
     .penalty-table .btn-sm { --bs-btn-padding-x: .5rem; }
+    .penalty-table .row-actions { min-width: 7.75rem; }
+    .penalty-table .row-actions .btn-primary { flex: 1 0 100%; white-space: nowrap; }
 }
-@container (max-width: 1040px) {
+@container (max-width: 930px) {
+    .penalty-table :is(th, td):first-child { padding-left: .45rem; }
+    .penalty-table :is(th, td):last-child { padding-right: .45rem; }
     .penalty-table .row-actions { min-width: 0; flex-direction: column; align-items: stretch; }
+    .penalty-table .row-actions .btn-primary { flex: none; white-space: normal; }
     .penalty-table .row-actions .text-link { justify-content: center; }
 }
 @media (max-width: 640px) {

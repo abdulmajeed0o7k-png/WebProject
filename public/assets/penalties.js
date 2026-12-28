@@ -83,7 +83,11 @@ function clearSearch(form) {
     form.requestSubmit();
 }
 
-document.querySelectorAll('[data-money]').forEach((field) => field.addEventListener('blur', () => formatMoney(field)));
+document.querySelectorAll('[data-money]').forEach((field) => {
+    field.addEventListener('blur', () => formatMoney(field));
+    // Typing clears the last message, so a corrected amount can be sent with Enter. The submit check still runs.
+    field.addEventListener('input', () => field.setCustomValidity(''));
+});
 document.querySelectorAll('[data-due-hint]').forEach((field) => {
     describeDueDate(field);
     field.addEventListener('input', () => describeDueDate(field));
@@ -100,6 +104,12 @@ document.querySelectorAll('[data-count]').forEach((area) => {
 });
 document.querySelectorAll('[data-auto-submit]').forEach((select) => select.addEventListener('change', () => select.form.requestSubmit()));
 document.querySelectorAll('[data-clear-search]').forEach((button) => button.addEventListener('click', () => clearSearch(button.form)));
+
+// On a narrow screen the sections scroll sideways; start with the current one in view.
+document.querySelectorAll('.step-tabs .tab-selected').forEach((tab) => {
+    const strip = tab.parentElement;
+    strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+});
 
 // Final checks before a penalty form is sent, and one submission per click.
 document.addEventListener('submit', (event) => {
