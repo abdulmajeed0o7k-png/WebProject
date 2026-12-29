@@ -11,7 +11,7 @@ foreach (query('SELECT i.return_condition, COUNT(*) AS items FROM borrowing_item
 $nextDue = $activeItems ? min(array_column($activeItems, 'expected_return_at')) : null;
 ?>
 <section class="section-block" id="borrowing" aria-labelledby="borrowing-summary-heading">
-    <div class="section-header"><div><span class="module-label">Module 3</span><h2 id="borrowing-summary-heading">Equipment borrowing</h2>
+    <div class="section-header"><div><h2 id="borrowing-summary-heading">Equipment borrowing</h2>
         <p>Equipment in your custody and your total borrowing time.</p></div><a class="text-link" href="<?= e(page_url('borrowing-dashboard')) ?>">Open borrowing dashboard</a></div>
     <?php if ($overdueItems): ?><p class="alert alert-danger" role="status"><?= icon('alert', 18) ?><span>You have <?= e(count($overdueItems)) ?> overdue borrowed item(s). Please return them to the borrowing desk.</span></p><?php endif ?>
     <div class="stat-grid">

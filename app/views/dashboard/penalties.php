@@ -38,7 +38,7 @@ $topStudents = query("SELECT u.full_name, u.university_id, COUNT(*) AS penalties
     ORDER BY points DESC, outstanding DESC, u.full_name LIMIT 5")->fetchAll();
 ?>
 <section class="section-block" id="penalties" aria-labelledby="penalty-reports-heading">
-    <div class="section-header"><div><span class="module-label">Module 4</span><h2 id="penalty-reports-heading">Penalty enforcement</h2>
+    <div class="section-header"><div><h2 id="penalty-reports-heading">Penalty enforcement</h2>
         <p>Penalties to follow up, violation trends and the demerit enforcement currently in force.</p></div>
         <a class="text-link" href="<?= e(page_url('penalties', $role === 'LAB_ADMIN' ? [] : ['view' => 'reports'])) ?>">Collection reports</a></div>
     <div class="stat-grid penalty-stats">

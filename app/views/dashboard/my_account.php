@@ -11,7 +11,7 @@ $clearanceNote = match ($latestClearance['status'] ?? '') {
 };
 ?>
 <section class="section-block" id="account" aria-labelledby="account-heading">
-    <div class="section-header"><div><span class="module-label">Module 1</span><h2 id="account-heading">Account and clearance</h2>
+    <div class="section-header"><div><h2 id="account-heading">Account and clearance</h2>
         <p>Your account and your permission to borrow equipment.</p></div><a class="text-link" href="<?= e(page_url('clearance')) ?>">Open borrowing clearance</a></div>
     <div class="stat-grid">
         <?php stat_card('Borrowing clearance', $latestClearance ? label($latestClearance['status']) : 'Not submitted', $clearanceNote, 'shield', 'teal'); ?>

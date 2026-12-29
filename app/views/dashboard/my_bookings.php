@@ -21,7 +21,7 @@ $myLabs = query("SELECT l.lab_name, COUNT(*) AS bookings FROM lab_bookings b JOI
     [$user['user_id']])->fetchAll(PDO::FETCH_KEY_PAIR);
 ?>
 <section class="section-block" id="bookings" aria-labelledby="my-bookings-heading">
-    <div class="section-header"><div><span class="module-label">Module 2</span><h2 id="my-bookings-heading">Lab bookings</h2>
+    <div class="section-header"><div><h2 id="my-bookings-heading">Lab bookings</h2>
         <p>Your own laboratory bookings and visits.</p></div><a class="text-link" href="<?= e(page_url('spaces')) ?>">Book a laboratory</a></div>
     <div class="stat-grid">
         <?php stat_card('Sessions attended', (int) $mine['attended'], 'Checked in and completed', 'check', 'teal'); ?>

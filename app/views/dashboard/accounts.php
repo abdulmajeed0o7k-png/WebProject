@@ -23,7 +23,7 @@ $studentProgrammes = query("SELECT COALESCE(NULLIF(TRIM(programme), ''), 'Progra
     WHERE role = 'STUDENT' AND account_status = 'ACTIVE' GROUP BY programme_name ORDER BY students DESC, programme_name")->fetchAll(PDO::FETCH_KEY_PAIR);
 ?>
 <section class="section-block" id="accounts" aria-labelledby="accounts-heading">
-    <div class="section-header"><div><span class="module-label">Module 1</span><h2 id="accounts-heading">Accounts and registrations</h2>
+    <div class="section-header"><div><h2 id="accounts-heading">Accounts and registrations</h2>
         <p>Who uses the portal, and the registrations that need a decision.</p></div><a class="text-link" href="<?= e(page_url('accounts')) ?>">Open user accounts</a></div>
     <div class="stat-grid mb-3">
         <?php stat_card('All accounts', array_sum($roleRows), 'In every role and status', 'users', 'teal'); ?>

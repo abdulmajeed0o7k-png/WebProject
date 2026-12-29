@@ -17,7 +17,7 @@ $categoryRows = query("SELECT m.category, COUNT(*) AS units FROM equipment e JOI
     WHERE e.service_status <> 'ARCHIVED' GROUP BY m.category ORDER BY units DESC, m.category")->fetchAll(PDO::FETCH_KEY_PAIR);
 ?>
 <section class="section-block" id="equipment" aria-labelledby="equipment-heading">
-    <div class="section-header"><div><span class="module-label">Module 1</span><h2 id="equipment-heading"><?= $clearanceStaff ? 'Equipment and clearance reports' : 'Equipment reports' ?></h2>
+    <div class="section-header"><div><h2 id="equipment-heading"><?= $clearanceStaff ? 'Equipment and clearance reports' : 'Equipment reports' ?></h2>
         <p>Physical units by service condition, laboratory and category<?= $clearanceStaff ? ', and students whose latest clearance is approved, by programme' : '' ?>.</p></div>
         <a class="text-link" href="<?= e(page_url('inventory')) ?>">Open equipment inventory</a></div>
     <div class="row row-cols-1 row-cols-lg-2 g-3" data-fit-labels>

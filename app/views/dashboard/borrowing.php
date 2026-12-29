@@ -20,7 +20,7 @@ $deskOverdue = query("SELECT b.qr_reference, u.full_name, u.university_id, e.ass
     ORDER BY minutes_overdue DESC LIMIT 10")->fetchAll();
 ?>
 <section class="section-block" id="borrowing" aria-labelledby="borrowing-reports-heading">
-    <div class="section-header"><div><span class="module-label">Module 3</span><h2 id="borrowing-reports-heading">Borrowing reports</h2>
+    <div class="section-header"><div><h2 id="borrowing-reports-heading">Borrowing reports</h2>
         <p>Equipment in custody, borrowing requests by status and the most requested equipment models.</p></div><a class="text-link" href="<?= e(page_url('loans')) ?>">Open borrowing desk</a></div>
     <div class="stat-grid">
         <?php stat_card('Items on loan', (int) $desk['on_loan'], 'Collected and not yet returned', 'box', 'blue'); ?>

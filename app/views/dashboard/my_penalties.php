@@ -9,7 +9,7 @@ foreach (query("SELECT v.violation_type, SUM(p.demerit_points) AS points FROM pe
 }
 ?>
 <section class="section-block" id="penalties" aria-labelledby="my-penalties-heading">
-    <div class="section-header"><div><span class="module-label">Module 4</span><h2 id="my-penalties-heading">Penalties</h2>
+    <div class="section-header"><div><h2 id="my-penalties-heading">Penalties</h2>
         <p>Your demerit points, fines and current restrictions.</p></div><a class="text-link" href="<?= e(page_url('penalties')) ?>">Open my penalties</a></div>
     <div class="stat-grid">
         <?php stat_card('Current restriction', $myRestrictions ? label($myRestrictions[0]['restriction_type']) : 'None',

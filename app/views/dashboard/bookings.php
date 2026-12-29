@@ -57,7 +57,7 @@ $hours = fn ($value): string => number_format((float) $value, 2);
 $shown = date_label($from, 'j M Y') . ' to ' . date_label($to, 'j M Y') . ($labId ? ', ' . $labNames[$labId] : '');
 ?>
 <section class="section-block" id="bookings" aria-labelledby="reports-heading">
-    <div class="section-header"><div><span class="module-label">Module 2</span><h2 id="reports-heading">Booking and occupancy reports</h2>
+    <div class="section-header"><div><h2 id="reports-heading">Booking and occupancy reports</h2>
         <p>Showing <?= e($shown) ?>.</p></div><a class="text-link" href="<?= e(page_url('bookings')) ?>">View reservations</a></div>
     <form method="get" action="index.php#reports-heading" class="card card-body flex-grow-0 mb-3 d-print-none">
         <input type="hidden" name="page" value="dashboard">
@@ -83,7 +83,7 @@ $shown = date_label($from, 'j M Y') . ' to ' . date_label($to, 'j M Y') . ($labI
         <div class="col-lg-12 d-grid"><?php report_chart('Most booked spaces', 'The top eight, without cancelled bookings (bookings joined with spaces and labs, COUNT).', $spaceRows, 'Bookings', 'No spaces were booked for these dates.', null, 'bar'); ?></div>
         <div class="col-lg-12 d-grid"><div class="card">
             <div class="card-body pb-2"><h3>Bookings and borrowed equipment by laboratory</h3>
-                <p class="card-text">Lab bookings, with the equipment items collected from the same lab (joined with Module 3 borrowing, COUNT).</p></div>
+                <p class="card-text">Lab bookings, with the equipment items collected from the same lab (joined with equipment borrowing, COUNT).</p></div>
             <?php if (!$labUse): ?><?php empty_state('No bookings or borrowed items fall in these dates.'); ?><?php else: ?>
                 <div class="table-responsive table-wrap"><table class="table table-hover align-middle" data-no-stack>
                     <thead><tr><th scope="col">Laboratory</th><th scope="col">Bookings</th><th scope="col">Items</th></tr></thead>
