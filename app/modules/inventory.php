@@ -1,14 +1,15 @@
 <?php
 declare(strict_types=1);
 
-// Module 1: equipment models, physical units, approval and QR references (FR105, FR106).
-const UNIT_SERVICE_STATES = ['SERVICEABLE', 'MAINTENANCE', 'MISSING'];
+// Module 1: equipment models, physical units and QR references (FR105, FR106).
+// Only Technical Staff register units, so saving a unit approves it and creates its QR reference.
+const UNIT_SERVICE_STATES = ['SERVICEABLE', 'MAINTENANCE', 'MISSING', 'ARCHIVED'];
 
 function manage_inventory(array $staff): void
 {
     require_role($staff, ['TECHNICAL_STAFF']);
     $action = choice('action', ['create_model', 'update_model', 'archive_model', 'delete_model',
-        'create_unit', 'update_unit', 'submit_unit', 'approve_unit', 'reject_unit', 'archive_unit', 'delete_unit']);
+        'create_unit', 'update_unit', 'delete_unit']);
     $id = (int) input('id');
     [$message, $target] = transaction(function () use ($staff, $action, $id): array {
         locked_user($staff);
@@ -127,65 +128,36 @@ function unit_action(array $staff, string $action, int $id): array
     try {
         if ($action === 'create_unit') {
             $fields = unit_fields(null);
-            query('INSERT INTO equipment (model_id, lab_id, asset_tag, serial_number, owner) VALUES (?,?,?,?,?)', $fields);
+            $reference = resource_reference('EQ');
+            query("INSERT INTO equipment (model_id, lab_id, asset_tag, serial_number, owner, approval_status, approved_at, qr_reference)
+                VALUES (?,?,?,?,?,'APPROVED',NOW(),?)", [...$fields, $reference]);
             $id = (int) db()->lastInsertId();
-            audit($actor, 'equipment', $id, 'REGISTER_UNIT', 'Registered ' . $fields[2] . ' and submitted it for approval.');
-            return ['Unit registered and submitted for approval.', ['unit' => $id]];
+            audit($actor, 'equipment', $id, 'REGISTER_UNIT', 'Registered ' . $fields[2] . ' with QR reference ' . $reference . '.');
+            return ['Unit added. Its QR tag is ready.', ['unit' => $id]];
         }
         $unit = query('SELECT * FROM equipment WHERE equipment_id = ? FOR UPDATE', [$id])->fetch();
         if (!$unit) {
             throw new HttpError('This equipment unit could not be found.', 404);
         }
-        if ($unit['service_status'] === 'ARCHIVED') {
-            throw new FormError('Archived units are kept for history and cannot be changed.');
-        }
-        $tag = $unit['asset_tag'];
-        switch ($action) {
-            case 'update_unit':
-                $fields = unit_fields($unit);
-                $service = choice('service_status', UNIT_SERVICE_STATES);
-                if ($service !== $unit['service_status']) {
-                    assert_unit_free($id);
-                }
-                query('UPDATE equipment SET model_id = ?, lab_id = ?, asset_tag = ?, serial_number = ?, owner = ?, service_status = ?
-                    WHERE equipment_id = ?', [...$fields, $service, $id]);
-                audit($actor, 'equipment', $id, 'UPDATE_UNIT', sprintf('Saved %s. Service %s to %s.', $fields[2], $unit['service_status'], $service));
-                return ['Unit details saved.', ['unit' => $id]];
-            case 'submit_unit':
-                expect_approval($unit, 'REJECTED', 'Only a rejected unit can be resubmitted.');
-                query("UPDATE equipment SET approval_status = 'PENDING' WHERE equipment_id = ?", [$id]);
-                audit($actor, 'equipment', $id, 'SUBMIT_UNIT', 'Resubmitted ' . $tag . ' for approval.');
-                return ['Unit resubmitted for approval.', ['unit' => $id]];
-            case 'approve_unit':
-                expect_approval($unit, 'PENDING', 'Only a pending unit can be approved.');
-                if (model_state((int) $unit['model_id']) === 'ARCHIVED'
-                    || !query("SELECT 1 FROM labs WHERE lab_id = ? AND status = 'ACTIVE'", [$unit['lab_id']])->fetchColumn()) {
-                    throw new FormError('The unit\'s model and home laboratory must both be active before approval.');
-                }
-                $reference = $unit['qr_reference'] ?? resource_reference('EQ');
-                query("UPDATE equipment SET approval_status = 'APPROVED', approved_at = NOW(), qr_reference = ? WHERE equipment_id = ?", [$reference, $id]);
-                audit($actor, 'equipment', $id, 'APPROVE_UNIT', "Approved $tag and activated QR reference $reference.");
-                return ['Unit approved. Its QR tag is ready.', ['unit' => $id]];
-            case 'reject_unit':
-                expect_approval($unit, 'PENDING', 'Only a pending unit can be rejected.');
-                $reason = field('reason', 'Rejection reason', 255);
-                query("UPDATE equipment SET approval_status = 'REJECTED' WHERE equipment_id = ?", [$id]);
-                audit($actor, 'equipment', $id, 'REJECT_UNIT', 'Rejected: ' . $reason);
-                return ['Unit rejected. Correct its details and resubmit it.', ['unit' => $id]];
-            case 'archive_unit':
+        if ($action === 'update_unit') {
+            $fields = unit_fields($unit);
+            $service = choice('service_status', UNIT_SERVICE_STATES);
+            if ($service !== $unit['service_status']) {
                 assert_unit_free($id);
-                query("UPDATE equipment SET service_status = 'ARCHIVED' WHERE equipment_id = ?", [$id]);
-                audit($actor, 'equipment', $id, 'ARCHIVE_UNIT', 'Archived ' . $tag . ': ' . field('reason', 'Archive reason', 255));
-                return ['Unit archived. Its borrowing history is kept.', ['unit' => $id]];
-            default: // delete_unit
-                if ($unit['approval_status'] === 'APPROVED'
-                    || query('SELECT 1 FROM borrowing_items WHERE equipment_id = ? LIMIT 1', [$id])->fetchColumn()) {
-                    throw new FormError('Only an unapproved unit with no borrowing history can be deleted. Archive it instead.');
-                }
-                query('DELETE FROM equipment WHERE equipment_id = ?', [$id]);
-                audit($actor, 'equipment', $id, 'DELETE_UNIT', 'Deleted unapproved draft ' . $tag . '.');
-                return ['Draft unit deleted.', []];
+            }
+            // Units registered before this rule may still be unapproved, so saving one also gives it a QR reference.
+            query("UPDATE equipment SET model_id = ?, lab_id = ?, asset_tag = ?, serial_number = ?, owner = ?, service_status = ?,
+                approval_status = 'APPROVED', approved_at = COALESCE(approved_at, NOW()), qr_reference = COALESCE(qr_reference, ?)
+                WHERE equipment_id = ?", [...$fields, $service, resource_reference('EQ'), $id]);
+            audit($actor, 'equipment', $id, 'UPDATE_UNIT', sprintf('Saved %s. Service %s to %s.', $fields[2], $unit['service_status'], $service));
+            return ['Unit details saved.', ['unit' => $id]];
         }
+        if (unit_was_borrowed($id)) {
+            throw new FormError('This unit has borrowing records, so it cannot be deleted. Choose Archived in Edit unit instead.');
+        }
+        query('DELETE FROM equipment WHERE equipment_id = ?', [$id]);
+        audit($actor, 'equipment', $id, 'DELETE_UNIT', 'Deleted ' . $unit['asset_tag'] . '.');
+        return ['Unit deleted.', []];
     } catch (PDOException $error) {
         if (is_duplicate($error)) {
             throw new FormError('Another unit already uses this asset tag or serial number.');
@@ -194,11 +166,10 @@ function unit_action(array $staff, string $action, int $id): array
     }
 }
 
-function expect_approval(array $unit, string $status, string $message): void
+// A unit in any borrowing record stays for history: it can be archived but not deleted.
+function unit_was_borrowed(int $unitId): bool
 {
-    if ($unit['approval_status'] !== $status) {
-        throw new FormError($message);
-    }
+    return (bool) query('SELECT 1 FROM borrowing_items WHERE equipment_id = ? LIMIT 1', [$unitId])->fetchColumn();
 }
 
 // Current availability for a QR scan: approved, serviceable, in an active lab and not held or reserved now.

@@ -45,7 +45,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
                         <?php foreach (UNIT_SERVICE_STATES as $state): ?><option value="<?= e($state) ?>" <?= $value('service_status', $unit) === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?>
                     </select></div>
             <?php endif ?>
-            <div class="col-12 d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary"><?= $unit ? 'Save unit' : 'Register and submit for approval' ?></button>
+            <div class="col-12 d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary"><?= $unit ? 'Save unit' : 'Add unit' ?></button>
                 <a class="btn btn-outline-primary" href="<?= e(page_url('inventory', $unit ? ['unit' => $unit['equipment_id']] : [])) ?>">Cancel</a></div>
         </div>
     </form>
@@ -57,7 +57,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     if (!$unit) {
         throw new HttpError('This equipment unit could not be found.', 404);
     }
-    $editing = $manage && input('edit', $_GET) === '1' && $unit['service_status'] !== 'ARCHIVED';
+    $editing = $manage && input('edit', $_GET) === '1';
     module1_heading($unit['asset_tag'], $unit['model_name'] . ' · ' . $unit['lab_name'], page_url('inventory'), 'All units');
     module1_alerts($error, $message);
     ?>
@@ -79,41 +79,40 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
                     'Approval' => badge($unit['approval_status']) . ($unit['approved_at'] ? ' ' . e(date_label($unit['approved_at'])) : ''),
                     'Current availability' => badge($available ? 'AVAILABLE' : 'UNAVAILABLE', $available ? 'Available now' : 'Not available now'),
                 ]) ?>
-                <?php if ($manage && $unit['service_status'] !== 'ARCHIVED'): ?>
-                    <a class="btn btn-primary mt-3 d-print-none" href="<?= e(page_url('inventory', ['unit' => $unitId, 'edit' => 1])) ?>">Edit unit</a>
+                <?php if ($manage): ?>
+                    <?php $borrowed = unit_was_borrowed($unitId); ?>
+                    <div class="d-flex flex-wrap gap-2 mt-3 d-print-none">
+                        <a class="btn btn-primary" href="<?= e(page_url('inventory', ['unit' => $unitId, 'edit' => 1])) ?>">Edit unit</a>
+                        <button type="button" class="btn btn-outline-danger" data-dialog="delete-unit">Delete unit</button>
+                    </div>
+                    <dialog class="form-dialog" id="delete-unit" aria-labelledby="delete-unit-title">
+                        <div class="dialog-head modal-header"><h2 class="modal-title" id="delete-unit-title"><?= $borrowed ? 'This unit cannot be deleted' : 'Delete ' . e($unit['asset_tag']) . '?' ?></h2>
+                            <button type="button" class="btn-close dialog-close m-0" aria-label="Close"></button></div>
+                        <div class="dialog-body modal-body">
+                        <?php if ($borrowed): ?>
+                            <p>It has borrowing records that must be kept. To take it out of use, open <strong>Edit unit</strong> and choose <strong>Archived</strong> as the service condition.</p>
+                            <a class="btn btn-primary" href="<?= e(page_url('inventory', ['unit' => $unitId, 'edit' => 1])) ?>">Edit unit</a>
+                        <?php else: ?>
+                            <p>The unit and its QR tag will be removed permanently. This cannot be undone.</p>
+                            <?php $actionForm('delete_unit', $unitId, 'Delete unit', 'btn btn-danger') ?>
+                        <?php endif ?>
+                        </div>
+                    </dialog>
                 <?php endif ?>
             </div></div></section>
             <section class="col-lg-5"><div class="card h-100"><div class="card-body p-md-4<?= $unit['approval_status'] === 'APPROVED' ? ' d-flex align-items-center justify-content-center' : '' ?>">
                 <?php if ($unit['approval_status'] === 'APPROVED'): ?>
                     <?php qr_code(page_url('asset', ['reference' => $unit['qr_reference']]), $unit['qr_reference'], 'Print this tag and attach it to the unit.'); ?>
                 <?php else: ?>
-                    <h2 class="card-title mb-2">QR tag</h2><p class="card-text">The QR tag is created when Lab Technical Staff approve this unit.</p>
+                    <h2 class="card-title mb-2">QR tag</h2><p class="card-text">This unit has no QR tag yet. Open Edit unit and save it to create one.</p>
                 <?php endif ?>
             </div></div></section>
         </div>
-        <?php if ($manage && $unit['service_status'] !== 'ARCHIVED'): ?>
-            <section class="mt-4 pt-2 d-print-none"><h2 class="mb-3">Approval and archive</h2>
-                <div class="row row-cols-1 row-cols-lg-2 g-3">
-                    <?php if ($unit['approval_status'] === 'PENDING'): ?>
-                        <div class="col"><div class="card card-body h-100"><h3 class="card-title mb-1">Approve</h3><p class="card-text mb-0">Approval activates one unique QR reference for this unit.</p><?php $actionForm('approve_unit', $unitId, 'Approve unit', 'btn btn-primary') ?></div></div>
-                        <div class="col"><div class="card card-body h-100"><h3 class="card-title mb-1">Reject</h3><?php $actionForm('reject_unit', $unitId, 'Reject unit', 'btn btn-outline-primary', 'Reason for rejecting') ?></div></div>
-                    <?php elseif ($unit['approval_status'] === 'REJECTED'): ?>
-                        <div class="col"><div class="card card-body h-100"><h3 class="card-title mb-1">Resubmit</h3><p class="card-text mb-0">Correct the details, then send the unit for approval again.</p><?php $actionForm('submit_unit', $unitId, 'Submit for approval', 'btn btn-primary') ?></div></div>
-                    <?php endif ?>
-                    <div class="col"><div class="card card-body h-100"><h3 class="card-title mb-1">Archive unit</h3><p class="card-text mb-0">Archived units leave the catalogue but keep their borrowing and incident history.</p>
-                        <?php $actionForm('archive_unit', $unitId, 'Archive unit', 'btn btn-outline-primary', 'Reason for archiving') ?></div></div>
-                    <?php if ($unit['approval_status'] !== 'APPROVED'): ?>
-                        <div class="col"><div class="card card-body h-100 border-danger-subtle"><h3 class="card-title mb-1">Delete draft</h3><p class="card-text mb-0">An unapproved unit with no borrowing history can be removed permanently.</p>
-                            <?php $actionForm('delete_unit', $unitId, 'Delete draft unit', 'btn btn-outline-danger') ?></div></div>
-                    <?php endif ?>
-                </div>
-            </section>
-        <?php endif ?>
         <?php module1_history('Record history', record_history('equipment', $unitId), $noHistory) ?>
     <?php endif ?>
 <?php elseif ($view === 'new-unit' && $manage): ?>
     <?php
-    module1_heading('Register equipment unit', 'Add one physical asset. It stays pending until Lab Technical Staff approve it.', page_url('inventory'), 'All units');
+    module1_heading('Add equipment unit', 'Add one physical asset. Its QR tag is created as soon as you add it.', page_url('inventory'), 'All units');
     module1_alerts($error, $message);
     ?>
     <div class="row"><section class="col-xl-9"><div class="card"><div class="card-body p-md-4"><?php $unitForm(null) ?></div></div></section></div>
@@ -193,14 +192,9 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     <?php endif ?>
 <?php else: ?>
     <?php
-    $filters = ['approval' => ['PENDING', 'APPROVED', 'REJECTED'], 'service' => ['SERVICEABLE', 'MAINTENANCE', 'MISSING', 'ARCHIVED']];
     $where = [];
     $params = [];
-    if (in_array($approval = input('approval', $_GET), $filters['approval'], true)) {
-        $where[] = 'e.approval_status = ?';
-        $params[] = $approval;
-    }
-    if (in_array($service = input('service', $_GET), $filters['service'], true)) {
+    if (in_array($service = input('service', $_GET), UNIT_SERVICE_STATES, true)) {
         $where[] = 'e.service_status = ?';
         $params[] = $service;
     }
@@ -210,9 +204,9 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     }
     $units = query('SELECT e.*, m.model_name, m.category, l.lab_name FROM equipment e JOIN equipment_models m USING (model_id)
         JOIN labs l USING (lab_id) ' . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . '
-        ORDER BY e.approval_status = \'PENDING\' DESC, e.asset_tag', $params)->fetchAll();
-    module1_heading('Equipment inventory', 'Register physical units, review approvals and keep service status and QR tags current.',
-        $manage ? page_url('inventory', ['view' => 'new-unit']) : null, $manage ? 'Register unit' : null, true);
+        ORDER BY e.qr_reference IS NULL DESC, e.asset_tag', $params)->fetchAll();
+    module1_heading('Equipment inventory', 'Add, edit or delete physical units and keep their service status and QR tags current.',
+        $manage ? page_url('inventory', ['view' => 'new-unit']) : null, $manage ? 'Add unit' : null, true);
     module1_alerts($error, $message);
     module1_tabs([page_url('inventory') => 'Units', page_url('inventory', ['view' => 'models']) => 'Models',
         page_url('asset') => 'Enter an equipment reference'], page_url('inventory'), 'Inventory sections');
@@ -220,15 +214,12 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     <form method="get" action="index.php" class="card card-body flex-grow-0 mb-3 d-print-none" role="search" aria-label="Search equipment units">
         <input type="hidden" name="page" value="inventory">
         <div class="row g-3 align-items-end">
-            <div class="col-lg-4"><label class="form-label" for="q">Asset tag, model or serial</label>
+            <div class="col-lg-6"><label class="form-label" for="q">Asset tag, model or serial</label>
                 <input class="form-control" id="q" name="q" maxlength="100" value="<?= e($search) ?>"></div>
-            <div class="col-sm-6 col-lg-3"><label class="form-label" for="approval">Approval</label>
-                <select class="form-select" id="approval" name="approval"><option value="">All</option>
-                    <?php foreach ($filters['approval'] as $state): ?><option value="<?= e($state) ?>" <?= $approval === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?></select></div>
-            <div class="col-sm-6 col-lg-3"><label class="form-label" for="service">Service condition</label>
+            <div class="col-sm-8 col-lg-4"><label class="form-label" for="service">Service condition</label>
                 <select class="form-select" id="service" name="service"><option value="">All</option>
-                    <?php foreach ($filters['service'] as $state): ?><option value="<?= e($state) ?>" <?= $service === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?></select></div>
-            <div class="col-lg-2"><button type="submit" class="btn btn-outline-primary w-100">Filter</button></div>
+                    <?php foreach (UNIT_SERVICE_STATES as $state): ?><option value="<?= e($state) ?>" <?= $service === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?></select></div>
+            <div class="col-sm-4 col-lg-2"><button type="submit" class="btn btn-outline-primary w-100">Filter</button></div>
         </div>
     </form>
     <section class="mt-2">
@@ -236,12 +227,12 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
         <div class="card table-responsive table-wrap">
             <?php if (!$units) empty_state('No equipment units match these filters.'); ?>
             <?php if ($units): ?><table class="table table-hover align-middle">
-                <thead><tr><th scope="col">Asset tag</th><th scope="col">Model</th><th scope="col">Home laboratory</th><th scope="col">Owner</th><th scope="col">Service</th><th scope="col">Approval</th><th scope="col">Record</th></tr></thead>
+                <thead><tr><th scope="col">Asset tag</th><th scope="col">Model</th><th scope="col">Home laboratory</th><th scope="col">Owner</th><th scope="col">Service</th><th scope="col">Record</th></tr></thead>
                 <tbody><?php foreach ($units as $row): ?><tr>
                     <td><strong class="ref font-monospace"><?= e($row['asset_tag']) ?></strong><small<?= $row['qr_reference'] ? ' class="ref font-monospace"' : '' ?>><?= e($row['qr_reference'] ?? 'No QR tag yet') ?></small></td>
                     <td><?= e($row['model_name']) ?><small><?= e($row['category']) ?></small></td><td><?= e($row['lab_name']) ?></td>
-                    <td><?= e($row['owner']) ?></td><td><?= badge($row['service_status']) ?></td><td><?= badge($row['approval_status']) ?></td>
-                    <td><a class="text-link fw-semibold" href="<?= e(page_url('inventory', ['unit' => $row['equipment_id']])) ?>"><?= $manage && $row['approval_status'] === 'PENDING' ? 'Review' : 'View' ?></a></td>
+                    <td><?= e($row['owner']) ?></td><td><?= badge($row['service_status']) ?></td>
+                    <td><a class="text-link fw-semibold" href="<?= e(page_url('inventory', ['unit' => $row['equipment_id']])) ?>"><?= $manage ? 'Review' : 'View' ?></a></td>
                 </tr><?php endforeach ?></tbody>
             </table><?php endif ?>
         </div>
