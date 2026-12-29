@@ -179,6 +179,7 @@ document.querySelectorAll('form[data-checkout]').forEach((form) => {
     const agreed = form.querySelector('[name="deadline_agreed"]');
     const progress = form.querySelector('.verify-progress');
     const submit = form.querySelector('[type="submit"]');
+    const hint = form.querySelector('[data-ready-hint]');
     const update = () => {
         const done = units.filter((unit) => unit.checked).length;
         if (progress) progress.textContent = `${done} of ${units.length} ${units.length === 1 ? 'unit' : 'units'} verified`;
@@ -190,7 +191,13 @@ document.querySelectorAll('form[data-checkout]').forEach((form) => {
         }
         const ready = done === units.length && (!identity || identity.checked);
         submit.disabled = !ready;
-        submit.title = ready ? '' : 'Verify the student and every unit first.';
+        // Say why the button is greyed out, in words, next to it.
+        if (hint) {
+            const missing = [];
+            if (identity && !identity.checked) missing.push('the student card');
+            if (done < units.length) missing.push(units.length - done === 1 ? '1 more unit' : `${units.length - done} more units`);
+            hint.textContent = ready ? '' : `To record the checkout, tick ${missing.join(' and ')} in step 1.`;
+        }
     };
     form.querySelector('[data-verify-all]')?.addEventListener('click', () => {
         units.forEach((unit) => { unit.checked = true; });
@@ -243,7 +250,7 @@ document.querySelectorAll('form[data-inspection]').forEach((form) => {
             note.disabled = !pick.checked;
             const needsNote = pick.checked && condition.value !== 'GOOD';
             note.required = needsNote;
-            note.placeholder = !needsNote ? 'Optional note'
+            note.placeholder = !pick.checked ? 'Tick the item first' : !needsNote ? 'Optional note'
                 : condition.value === 'MISSING' ? 'Required: when and where it was last seen'
                     : 'Required: describe the damage';
             if (hint) {
@@ -263,6 +270,8 @@ document.querySelectorAll('form[data-inspection]').forEach((form) => {
         }
         submit.disabled = selected === 0;
         submit.textContent = selected > 1 ? `Save inspection for ${selected} items` : 'Save inspection';
+        const hint = form.querySelector('[data-ready-hint]');
+        if (hint) hint.textContent = selected === 0 ? 'Tick at least one item above to save an inspection.' : '';
     };
     all?.addEventListener('change', () => {
         rows.forEach((row) => { row.querySelector('.inspect-select').checked = all.checked; });

@@ -579,11 +579,9 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .loan-record .card-header h2 { font-size: 1.08rem; }
 .loan-record .record-meta { margin-bottom: 0; }
 .loan-record .staff-actions { padding: 1.1rem 1.35rem; border-top: 1px solid var(--line); border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px); }
-.loan-record .staff-actions summary { color: var(--teal-dark); font-weight: 600; }
 .loan-record .staff-actions fieldset legend { font-weight: 600; color: var(--ink); }
 .loan-record .form-check { margin-bottom: .35rem; }
 .loan-record .form-check-label { font-size: .94rem; }
-.inspection-table th:first-child, .inspection-table td:first-child { width: 3rem; }
 .inspection-table td .form-select, .inspection-table td .form-control { min-width: min(10rem, 100%); }
 .form-select:disabled, .form-control:disabled { background-color: var(--neutral-tint); color: var(--muted); }
 .condition-hint { display: block; margin-top: .3rem; color: var(--muted); font-size: .84rem; }
@@ -593,6 +591,39 @@ td.table-actions .button { min-height: 38px; padding: .4rem .8rem; font-size: .8
 .qr-card .btn { margin-top: -.2rem; }
 .report-period { max-width: 760px; }
 .kpi-note { color: var(--muted); font-size: .86rem; }
+
+/* Module 3 wayfinding for first-time users: section tabs, numbered steps, toggles that look like buttons,
+   and a visible reason next to any button that is not ready yet. */
+.borrowing-tabs { margin: -.35rem 0 1.4rem; border-bottom: 1px solid var(--line); }
+.borrowing-tabs .nav { --bs-nav-underline-gap: .25rem; --bs-nav-underline-border-width: 3px; flex-wrap: nowrap; }
+.borrowing-tabs .nav-link { width: auto; min-height: 48px; gap: .5rem; margin-bottom: -1px; padding: .6rem .95rem; border-radius: var(--radius-small) var(--radius-small) 0 0; background: transparent; color: var(--teal-dark); font-weight: 600; font-size: .95rem; }
+.borrowing-tabs .nav-link:hover { color: var(--petrol); background: var(--teal-tint); border-bottom-color: #0a6b6766; }
+.borrowing-tabs .nav-link.active { color: var(--petrol); border-bottom-color: var(--teal); }
+.borrowing-tabs .nav-link.active svg { color: var(--teal); }
+.borrowing-tabs .nav-link:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; box-shadow: none; }
+@media (max-width: 575.98px) {
+    .borrowing-tabs .nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+    .borrowing-tabs .nav-link { flex-direction: column; justify-content: center; gap: .2rem; height: 100%; padding: .5rem .25rem; font-size: .8rem; line-height: 1.2; text-align: center; }
+}
+.borrow-step, .step-list li::before { display: inline-grid; place-items: center; flex: 0 0 auto; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--teal); color: #fff; font-size: .85rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+h2 > .borrow-step, label > .borrow-step { margin-right: .45rem; vertical-align: .08em; }
+.step-list { list-style: none; counter-reset: step; display: grid; gap: .45rem; margin: .35rem 0 1rem; padding: 0; }
+.step-list li { counter-increment: step; display: flex; align-items: flex-start; gap: .6rem; color: var(--ink-soft); font-size: .92rem; }
+.step-list li::before { content: counter(step); }
+.loan-record .staff-actions summary { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: .5rem 1rem; border: 1px solid var(--teal); border-radius: var(--radius-small); background: var(--surface); color: var(--teal-dark); font-weight: 600; list-style: none; transition: background-color var(--quick); }
+.loan-record .staff-actions summary::-webkit-details-marker { display: none; }
+.loan-record .staff-actions summary:hover { background: var(--teal-tint); }
+.loan-record .staff-actions summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.loan-record .staff-actions summary svg:last-child { transition: transform var(--quick); }
+.loan-record .staff-actions details[open] > summary svg:last-child { transform: rotate(180deg); }
+.staff-actions > details:not([open]) { padding: 0; border: 0; background: transparent; }
+.open-record { display: inline-flex; align-items: center; gap: .3rem; }
+.select-all-label { display: inline-flex; align-items: center; gap: .4rem; margin: 0; cursor: pointer; font-weight: 600; }
+.inspection-table th:first-child, .inspection-table td:first-child { width: 8rem; white-space: nowrap; }
+.inspection-table .form-check-input { width: 1.3rem; height: 1.3rem; margin-top: 0; cursor: pointer; }
+.inspection-table td label { cursor: pointer; }
+.ready-hint { color: var(--muted); }
+.ready-hint:empty { display: none; }
 
 .chart-canvas { position: relative; margin-top: 1rem; }
 .chart-canvas:focus-visible { outline-offset: 4px; border-radius: var(--radius-small); }

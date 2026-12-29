@@ -76,9 +76,10 @@ if (!$staff) {
 $selectableCount = count(array_filter($rows, fn (array $row): bool => $row['state'] !== 'unavailable'));
 
 page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
-    $staff ? 'View physical units, asset tags, approval and service status.' : 'Find lab equipment and request available units for your coursework.',
-    page_url('loans'), $staff ? 'Borrowing records' : 'My requests');
+    $staff ? 'View physical units, asset tags, approval and service status.' : 'Borrow lab equipment in three steps: choose your dates, select the units, then review and send your request.',
+    $staff ? page_url('loans') : null, $staff ? 'Borrowing records' : null);
 ?>
+<?php if (!$staff) require __DIR__ . '/borrowing_tabs.php'; ?>
 <?php require __DIR__ . '/notice.php' ?>
 <?php if (!$staff && $clearance !== 'APPROVED'): ?>
     <div class="alert alert-info" role="status"><?= icon('alert', 18) ?><span>
@@ -92,7 +93,7 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
         <input type="hidden" name="page" value="equipment">
         <?php if (!$staff): ?>
             <fieldset class="date-picker">
-                <legend><?= icon('calendar', 18) ?> When do you need it?</legend>
+                <legend><?= step_number(1) ?> When do you need it?</legend>
                 <p class="field-help">Availability below updates for the times you choose.</p>
                 <div class="row g-3 date-fields">
                     <div class="col-sm-6"><label class="form-label" for="start">Pickup</label><input class="form-control" type="datetime-local" id="start" name="start" value="<?= e(input('start', $_GET)) ?>" data-min-now></div>
@@ -102,7 +103,7 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
             </fieldset>
         <?php endif ?>
         <div class="row g-3 align-items-end filter-fields">
-            <div class="col-md-12 col-lg-4 filter-search"><label class="form-label" for="q">Equipment or asset tag <span class="optional">Optional</span></label><input class="form-control" id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
+            <div class="col-md-12 col-lg-4 filter-search"><label class="form-label" for="q">Equipment or asset tag</label><input class="form-control" id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
             <div class="col-sm-6 col-lg-3"><label class="form-label" for="category">Category</label><select class="form-select" id="category" name="category"><option value="">All categories</option>
                 <?php foreach ($categories as $category): ?><option value="<?= e($category) ?>" <?= $category === input('category', $_GET) ? 'selected' : '' ?>><?= e($category) ?></option><?php endforeach ?>
             </select></div>
@@ -134,7 +135,7 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
 <?php else: ?>
     <section class="section-block" aria-labelledby="catalogue-heading">
         <div class="section-header catalogue-header"><div>
-            <h2 id="catalogue-heading"><?= $staff ? 'Registered equipment' : 'Equipment catalogue' ?></h2>
+            <h2 id="catalogue-heading"><?= $staff ? 'Registered equipment' : step_number(2) . ' Select the equipment you need' ?></h2>
             <p><?php if ($staff): ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units')) ?>
                 <?php elseif ($slot): ?><?= e($selectableCount . ' of ' . count($rows) . ' units available from ' . date_label($slot[0]) . ' to ' . date_label($slot[1]) . '.') ?>
                 <?php else: ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units') . '. Choose pickup and return times to confirm availability.') ?><?php endif ?></p>
@@ -188,7 +189,7 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
     <?php if (!$staff && $canSelect): ?>
         <?php $search = array_intersect_key($_GET, array_flip(['q', 'category', 'lab', 'start', 'end'])); ?>
         <section class="section-block card card-body form-panel request-panel" id="request-panel" aria-labelledby="request-heading">
-            <h2 id="request-heading">Confirm borrowing request</h2>
+            <h2 id="request-heading"><?= step_number(3) ?> Review and send your request</h2>
             <?php if ($canRequest): ?>
                 <p class="request-dates"><?= icon('calendar', 17) ?> <?= e(date_label($slot[0])) ?> to <?= e(date_label($slot[1])) ?></p>
                 <div class="selection-summary" hidden><p class="selection-count"></p><ul class="selection-list"></ul></div>

@@ -16,9 +16,9 @@ foreach ($report['months'] as $month => $count) {
 $categoryHours = array_column($report['byCategory'], 'hours', 'category');
 $periodText = date_label($period['from'], 'd M Y') . ' to ' . date_label($period['to'], 'd M Y');
 
-page_heading('Borrowing dashboard', 'Your equipment in custody, upcoming deadlines and borrowing history, from your own records.',
-    page_url('loans'), 'My borrowing requests');
+page_heading('Borrowing dashboard', 'Your equipment in custody, upcoming deadlines and borrowing history, from your own records.');
 ?>
+<?php require __DIR__ . '/borrowing_tabs.php'; ?>
 <?php require __DIR__ . '/notice.php' ?>
 
 <?php if ($report['overdue']): ?>

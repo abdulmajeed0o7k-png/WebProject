@@ -154,6 +154,12 @@ function password_field(string $name, string $label, string $autocomplete, strin
     <?php
 }
 
+// A numbered step marker, so multi-step tasks read as 1, 2, 3 everywhere. Screen readers hear "Step 1:".
+function step_number(int $step): string
+{
+    return '<span class="borrow-step"><span class="visually-hidden">Step </span>' . $step . '<span class="visually-hidden">:</span></span>';
+}
+
 function page_heading(string $title, string $subtitle, ?string $link = null, ?string $action = null): void
 {
     // Create actions lead the page; links to other pages stay visually secondary.

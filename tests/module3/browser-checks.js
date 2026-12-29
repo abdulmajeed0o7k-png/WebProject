@@ -1,4 +1,4 @@
-// Module 3 browser checks: JavaScript behaviour, QR decoding, CSP errors and mobile layout (16 checks).
+// Module 3 browser checks: JavaScript behaviour, QR decoding, CSP errors and mobile layout (17 checks).
 //
 // Run AFTER tests/module3/run.php, against the same QA portal: it uses that run's QA fixtures (QA9001,
 // QA-IOT-03 and QA-IOT-04). The tools are not project dependencies; install them in a scratch folder:
@@ -97,12 +97,16 @@ async function session(browser, id, width = 1366) {
     await t.goto(`${BASE}?page=loans&reference=${reference}`, { waitUntil: 'networkidle0' });
     const disabled = async () => t.$eval('form[data-checkout] [type="submit"]', (b) => b.disabled);
     expect(await disabled(), 'enabled before verification');
+    const hint = await t.$eval('form[data-checkout] [data-ready-hint]', (el) => el.textContent.trim());
+    expect(/tick the student card and \d+ more units? in step 1/i.test(hint), 'no reason shown beside the greyed-out button: ' + hint);
     await t.click('form[data-checkout] [name="identity_checked"]');
     expect(await disabled(), 'enabled with identity only');
     await t.click('[data-verify-all]');
     expect(!(await disabled()), 'still disabled after verifying all');
     const progress = await t.$eval('.verify-progress', (el) => el.textContent);
-    return progress;
+    const after = await t.$eval('form[data-checkout] [data-ready-hint]', (el) => el.textContent.trim());
+    expect(after === '', 'reason still shown when ready: ' + after);
+    return `${progress}; before ticking: "${hint}"`;
   });
   await check('B07', 'Changing the deadline requires the agreement checkbox', async () => {
     const hiddenBefore = await t.$eval('.deadline-agreement', (el) => el.hidden);
@@ -196,6 +200,20 @@ async function session(browser, id, width = 1366) {
     await Promise.all([s.waitForNavigation(), s.$eval('#from', (el) => { el.value = '2026-06-01'; el.dispatchEvent(new Event('change', { bubbles: true })); })]);
     expect(s.url().includes('from=2026-06-01'), s.url());
     return s.url().split('?')[1];
+  });
+
+  await check('B17', 'The same three borrowing tabs on every student page show where the student is', async () => {
+    const seen = [];
+    for (const pg of ['equipment', 'loans', 'borrowing-dashboard']) {
+      await s.goto(`${BASE}?page=${pg}`, { waitUntil: 'networkidle0' });
+      const tabs = await s.$$eval('.borrowing-tabs a', (a) => a.map((x) => ({ text: x.textContent.trim(), current: x.getAttribute('aria-current') === 'page', href: x.getAttribute('href') })));
+      const current = tabs.filter((x) => x.current);
+      expect(tabs.length === 3 && current.length === 1 && current[0].href.includes(`page=${pg}`), `${pg}: ${JSON.stringify(tabs)}`);
+      seen.push(current[0].text);
+    }
+    await Promise.all([s.waitForNavigation(), s.click('.borrowing-tabs a[href*="page=loans"]')]);
+    expect(new URL(s.url()).searchParams.get('page') === 'loans', 'My requests tab did not open the requests page');
+    return `current tab on each page: ${seen.join(' → ')}; My requests tab opens the list`;
   });
 
   await check('B14', 'Mobile width: Module 3 pages fit without sideways scrolling', async () => {

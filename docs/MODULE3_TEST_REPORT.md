@@ -7,7 +7,7 @@
 | Suite | What it covers | Result |
 | --- | --- | --- |
 | Automated HTTP tests (`tests/module3/run.php`) | Server rules for FR301–FR307, sessions, roles, CSRF, integration with Modules 1 and 4 | **35 PASS**, 0 FAIL, 0 BLOCKED |
-| Browser checks (`tests/module3/browser-checks.js`) | JavaScript behaviour, modals, QR decoding and download, charts, mobile layout, CSP errors | **16 PASS**, 0 FAIL |
+| Browser checks (`tests/module3/browser-checks.js`) | JavaScript behaviour, modals, QR decoding and download, charts, mobile layout, CSP errors | **17 PASS**, 0 FAIL |
 | Visual regression of the other modules after adding Bootstrap | 30 page and role screenshots compared pixel by pixel with screenshots taken before the change | No content change; see below |
 | Not run (BLOCKED) | Hosted deployment, phone camera on a real device, load test, screen-reader walk-through | See "Not tested" |
 
@@ -95,7 +95,7 @@ The 12 scenarios in the proposal's Module 3 test plan map onto this list. In ord
 | B03 | Review modal lists units, times and purpose; a double click sends one request | PASS |
 | B04 | QR code decodes (jsQR) to the record address; Download QR code saves `<reference>.png` | PASS |
 | B05 | Cancel asks in a Bootstrap modal; "Keep request" leaves it unchanged | PASS |
-| B06 | Checkout button disabled until identity and every unit are ticked | PASS |
+| B06 | Checkout button disabled until identity and every unit are ticked, with the reason written beside it | PASS |
 | B07 | Changing the deadline shows and requires the agreement box | PASS |
 | B08 | Checkout confirmed in a modal and recorded | PASS |
 | B09 | Inspection: selection enables fields; damage or missing makes the note required, with a matching prompt; hint text | PASS |
@@ -106,6 +106,7 @@ The 12 scenarios in the proposal's Module 3 test plan map onto this list. In ord
 | B14 | No sideways scrolling at 390 px on 8 Module 3 page and role combinations | PASS |
 | B15 | No script errors or Content Security Policy violations on any visited page | PASS |
 | B16 | Saving a pickup correction keeps the checkout ticks, revised deadline and agreement | PASS |
+| B17 | The same three borrowing tabs (Borrow equipment, My requests, Borrowing dashboard) on every student page, with the current one marked | PASS |
 
 ## Other checks
 
