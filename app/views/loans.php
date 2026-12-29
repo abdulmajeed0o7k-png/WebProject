@@ -33,12 +33,12 @@ $filtering = $ref === '' && ($filters['q'] !== '' || $filters['status'] !== '' |
 $statusNames = ['CONFIRMED' => 'Confirmed, awaiting pickup', 'ACTIVE' => 'Active, on loan', 'OVERDUE' => 'Overdue items',
     'CLOSED' => 'Closed', 'CANCELLED' => 'Cancelled'];
 $eventNames = ['CREATE_REQUEST' => 'Request submitted', 'UPDATE_PURPOSE' => 'Purpose edited by the student',
-    'CORRECT_REQUEST' => 'Pickup time corrected by staff', 'CHECKOUT' => 'Equipment checked out',
+    'CORRECT_REQUEST' => 'Pickup time corrected by staff', 'CHECKOUT' => 'Equipment collected',
     'RETURN_INSPECTION' => 'Return inspected', 'CANCEL_REQUEST' => 'Request cancelled'];
 $local = fn (?string $date): string => $date ? date('Y-m-d\TH:i', strtotime($date)) : '';
 
 module1_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
-    $staff ? 'Find a borrowing record by its reference or QR code to record checkout and returns, or search all records.'
+    $staff ? 'Find a borrowing record by its reference or QR code to record collection and returns, or search all records.'
         : 'Track each request from submission to return. Open a reference to show its QR code at the borrowing desk.',
     $staff ? page_url('inventory') : null, $staff ? 'Equipment inventory' : null);
 if (!$staff) borrowing_tabs($page);
@@ -156,13 +156,13 @@ module1_alerts($error, $message);
                     module1_details($facts);
                     ?>
                     <?php if ($revision && !$staff): ?>
-                        <div class="alert alert-info mt-3 mb-0" role="status"><?= icon('calendar', 18) ?><span>Your return deadline was revised at checkout,
+                        <div class="alert alert-info mt-3 mb-0" role="status"><?= icon('calendar', 18) ?><span>Your return deadline was revised at collection,
                             with your agreement at the desk, to <strong><?= e(date_label($request['requested_end_at'])) ?></strong>.</span></div>
                     <?php endif ?>
                     <?php foreach ($unserviceable as $item): ?>
                         <div class="alert alert-warning mt-3 mb-0" role="status"><?= icon('alert', 18) ?><span><span class="ref"><?= e($item['asset_tag']) ?></span>
                             is now <?= e(strtolower(label($item['service_status'] !== 'SERVICEABLE' ? $item['service_status'] : $item['approval_status']))) ?>,
-                            so it cannot be checked out. <?= $staff ? 'Ask the student to cancel and request another unit.' : 'Cancel this request and request another unit.' ?></span></div>
+                            so it cannot be collected. <?= $staff ? 'Ask the student to cancel and request another unit.' : 'Cancel this request and request another unit.' ?></span></div>
                     <?php endforeach ?>
                 </div>
                 <?php if ($detail && !$staff && $request['status'] !== 'CANCELLED'): ?>
@@ -213,10 +213,10 @@ module1_alerts($error, $message);
             <div class="card-footer py-3 d-grid gap-3 staff-actions">
                 <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3" data-checkout data-once
                     data-confirm="Record that the student has collected these units? The return deadline cannot be changed afterwards."
-                    data-confirm-title="Record checkout" data-confirm-action="Record checkout">
+                    data-confirm-title="Collect equipment" data-confirm-action="Collect">
                     <?php csrf_field() ?><input type="hidden" name="action" value="checkout">
                     <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
-                    <h3 class="h6">Check out equipment</h3>
+                    <h3 class="h6">Collect equipment</h3>
                     <fieldset class="mb-3">
                         <legend class="form-label fw-semibold text-body d-flex align-items-center gap-2"><?= step_number(1) ?> Check the student card and each unit</legend>
                         <div class="form-check mb-2">
@@ -251,7 +251,7 @@ module1_alerts($error, $message);
                             history the student can see. Only needed if you changed the deadline.</label>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-3">
-                        <button type="submit" class="btn btn-primary">Record checkout</button>
+                        <button type="submit" class="btn btn-primary">Collect</button>
                         <span class="form-text mt-0" data-ready-hint aria-live="polite"></span>
                     </div>
                 </form>

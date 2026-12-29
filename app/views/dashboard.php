@@ -59,7 +59,7 @@ $tiles = [
     'venues' => ['pin', 'blue', 'Labs and spaces', 'Maintain laboratories, rooms, workstations and closures.'],
     'profile' => ['user', 'blue', 'My profile', 'View your account and update contact or programme details.'],
     'borrowing-dashboard' => ['chart', 'teal', 'Borrowing dashboard', 'See items in your custody, deadlines and your borrowing history.'],
-    'loans' => ['swap', 'teal', 'Borrowing desk', 'Find a borrowing record by reference to check out or inspect equipment.'],
+    'loans' => ['swap', 'teal', 'Borrowing desk', 'Find a borrowing record by reference to collect or inspect equipment.'],
 ];
 $tilePages = match ($role) {
     'STUDENT' => ['spaces', 'equipment', 'borrowing-dashboard', 'penalties'],

@@ -337,7 +337,7 @@ function equipment_available_except(int $equipmentId, array $slot, int $borrowin
 function checkout_borrowing(array $staff, array $borrowing): array
 {
     if ($borrowing['status'] !== 'CONFIRMED') {
-        throw new FormError('Only a confirmed, uncollected request can be checked out.');
+        throw new FormError('Only a confirmed, uncollected request can be collected.');
     }
     $deadlineInput = input('expected_return');
     $deadline = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $deadlineInput);
@@ -356,13 +356,13 @@ function checkout_borrowing(array $staff, array $borrowing): array
     $studentId = (int) $borrowing['student_id'];
     $student = query('SELECT account_status FROM users WHERE user_id = ? FOR UPDATE', [$studentId])->fetch();
     if (!$student || $student['account_status'] !== 'ACTIVE') {
-        throw new FormError('Checkout blocked: the student account is no longer active.');
+        throw new FormError('Collection blocked: the student account is no longer active.');
     }
     if ((latest_clearance($studentId)['status'] ?? '') !== 'APPROVED') {
-        throw new FormError('Checkout blocked: the student no longer holds approved borrowing clearance.');
+        throw new FormError('Collection blocked: the student no longer holds approved borrowing clearance.');
     }
     if (has_restriction($studentId, 'borrowing', $custody)) {
-        throw new FormError('Checkout blocked: an active penalty restriction prevents this student from borrowing equipment.');
+        throw new FormError('Collection blocked: an active penalty restriction prevents this student from borrowing equipment.');
     }
     $items = query('SELECT i.borrowing_item_id, i.equipment_id, e.asset_tag FROM borrowing_items i
         JOIN equipment e USING (equipment_id) WHERE i.borrowing_id = ? ORDER BY i.borrowing_item_id FOR UPDATE',
@@ -377,14 +377,14 @@ function checkout_borrowing(array $staff, array $borrowing): array
     $verified = array_map('strval', is_array($_POST['verified_items'] ?? null) ? $_POST['verified_items'] : []);
     foreach ($items as $item) {
         if (!in_array((string) $item['borrowing_item_id'], $verified, true)) {
-            throw new FormError('Verify every unit against its asset tag before checkout. ' . $item['asset_tag'] . ' is not verified.');
+            throw new FormError('Verify every unit against its asset tag before collection. ' . $item['asset_tag'] . ' is not verified.');
         }
     }
     foreach ($items as $item) {
         $unit = query("SELECT approval_status, service_status FROM equipment WHERE equipment_id = ? FOR UPDATE",
             [$item['equipment_id']])->fetch();
         if (!$unit || $unit['approval_status'] !== 'APPROVED' || $unit['service_status'] !== 'SERVICEABLE') {
-            throw new FormError($item['asset_tag'] . ' is not serviceable for checkout.');
+            throw new FormError($item['asset_tag'] . ' is not serviceable, so it cannot be collected.');
         }
         // Same overlap rule as a request: the unit must stay free from now until the expected return.
         if (!equipment_available_except((int) $item['equipment_id'], $custody, (int) $borrowing['borrowing_id'])) {
@@ -405,9 +405,9 @@ function checkout_borrowing(array $staff, array $borrowing): array
         WHERE borrowing_id = ? AND status = 'CONFIRMED'",
         [$expectedReturn, $borrowing['borrowing_id']]);
     audit((int) $staff['user_id'], 'borrowings', (int) $borrowing['borrowing_id'], 'CHECKOUT',
-        'Checked out ' . count($items) . ' unit(s); return date ' . $expectedReturn
+        'Collected ' . count($items) . ' unit(s); return date ' . $expectedReturn
         . ($revised ? ' (revised from ' . $borrowing['requested_end_at'] . ', agreed with student in person)' : '') . '.');
-    return ['Equipment checkout recorded.', []];
+    return ['Equipment collected. The pickup time is recorded.', []];
 }
 
 // One item per request (kept for direct use); the desk form posts several items at once to inspect_borrowing_items().

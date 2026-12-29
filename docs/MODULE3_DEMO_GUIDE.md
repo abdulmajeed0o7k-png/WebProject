@@ -5,7 +5,7 @@ A script for demonstrating Manage Hardware Borrowing and Return in about 12 minu
 | Account | Role | Use in the demo |
 | --- | --- | --- |
 | `CB24001` Ahmad Rahman | Student, approved clearance | Requests, QR code, dashboard |
-| `FKST001` Nur Aisyah | Lab Technical Staff | Borrowing desk: checkout and returns |
+| `FKST001` Nur Aisyah | Lab Technical Staff | Borrowing desk: collection and returns |
 | `CB24002` | Student, pending registration | Optional: cannot sign in |
 
 ## Before the presentation
@@ -49,9 +49,9 @@ A script for demonstrating Manage Hardware Borrowing and Return in about 12 minu
 
 1. In the staff window, sign in as **FKST001**. **Borrowing desk** is in the sidebar.
 2. Type the new reference into **Find a borrowing record**, or scan the QR code with the phone and sign in there. Either way the same record opens.
-3. Show that **Record checkout** stays disabled. Tick the student card check and choose **Mark all units verified**.
+3. Show that **Collect** stays disabled. Tick the student card check and choose **Mark all units verified**.
 4. Optional: change the **Return deadline**. The agreement box appears and becomes required.
-5. Choose **Record checkout** and confirm in the modal. The record is **Active**, with the pickup time and deadline.
+5. Choose **Collect** and confirm in the modal. The record is **Active**, with the pickup time and deadline.
 
 > Talking point: staff cannot change the student's purpose. A revised deadline is only accepted with the student's agreement. It is written to the history, and the student sees an alert on the record.
 
@@ -60,7 +60,7 @@ A script for demonstrating Manage Hardware Borrowing and Return in about 12 minu
 1. On the active record, in **Return and inspect equipment**, select one item as **Good** and save. The record stays **Active**: this is a partial return.
 2. Select the other item as **Minor damage**. The note becomes required and the hint explains the consequence. Add a note and save. The record is **Closed**.
 3. Open **Penalties** as staff. The damage violation is waiting for Module 4's review.
-4. In the student window, reload the record: the history shows checkout and inspections.
+4. In the student window, reload the record: the history shows collection and inspections.
 
 > Talking point: a missing item is recorded without a return time, because a false time would distort the hours. Damaged units go to maintenance; missing ones are marked missing. A late, damaged return creates two separate violations (test F23), never duplicates (F24).
 

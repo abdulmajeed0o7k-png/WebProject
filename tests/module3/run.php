@@ -476,7 +476,7 @@ check('F14', 'FR306', 'Only a cancelled request can be permanently deleted', fun
 check('F15', 'FR303', 'Staff find a record by reference; bad references are reported', function () use ($staff, &$multi): string {
     $found = $staff->get('loans', ['reference' => strtolower($multi)]);
     status_is($found, 200, 'Lower-case reference');
-    expect(str_contains($found['body'], 'Record checkout'), 'Checkout form not shown');
+    expect(str_contains($found['body'], 'Collect equipment'), 'Collect form not shown');
     $missing = $staff->get('loans', ['reference' => 'BR-0000000000000000']);
     status_is($missing, 404, 'Unknown reference');
     expect(str_contains($missing['body'], 'No borrowing record has the reference'), 'Unknown reference not explained');
@@ -511,7 +511,7 @@ check('F17', 'FR303', 'A revised deadline needs the student\'s agreement and is 
     expect((int) value($pdo, "SELECT COUNT(*) FROM audit_logs WHERE record_id = ? AND action = 'CHECKOUT' AND description LIKE '%revised from%'",
         [$row['borrowing_id']]) === 1, 'Revision not audited');
     $page = $one->get('loans', ['reference' => $multi])['body'];
-    expect(str_contains($page, 'Your return deadline was revised at checkout'), 'Student does not see the revision');
+    expect(str_contains($page, 'Your return deadline was revised at collection'), 'Student does not see the revision');
     return 'deadline clashing with a later reservation refused (' . page_error($refused) . '); checked out with revised deadline ' . $revised . '; visible to the student';
 });
 check('F18', 'FR303', 'A record cannot be checked out twice', function () use ($staff, $pdo, &$multi): string {
@@ -525,7 +525,7 @@ check('F19', 'FR303', 'Checkout re-checks the unit and the student at the desk',
     $reference = reference_from($response);
     $pdo->exec("UPDATE equipment SET service_status = 'MAINTENANCE' WHERE equipment_id = 957");
     $page = $staff->get('loans', ['reference' => $reference])['body'];
-    expect(str_contains($page, 'cannot be checked out'), 'No warning about the unserviceable unit');
+    expect(str_contains($page, 'cannot be collected'), 'No warning about the unserviceable unit');
     status_is(checkout($staff, $pdo, $reference), 422, 'Checkout of a unit now in maintenance');
     $pdo->exec("UPDATE equipment SET service_status = 'SERVICEABLE' WHERE equipment_id = 957");
     $pdo->exec("INSERT INTO restrictions (user_id, restriction_type, start_date, status, reason) VALUES (902, 'ALL_LAB', CURDATE(), 'ACTIVE', 'QA restriction 2')");

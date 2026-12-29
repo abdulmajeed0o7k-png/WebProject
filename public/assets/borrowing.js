@@ -196,7 +196,7 @@ document.querySelectorAll('form[data-checkout]').forEach((form) => {
             const missing = [];
             if (identity && !identity.checked) missing.push('the student card');
             if (done < units.length) missing.push(units.length - done === 1 ? '1 more unit' : `${units.length - done} more units`);
-            hint.textContent = ready ? '' : `To record the checkout, tick ${missing.join(' and ')} in step 1.`;
+            hint.textContent = ready ? '' : `To collect the equipment, tick ${missing.join(' and ')} in step 1.`;
         }
     };
     form.querySelector('[data-verify-all]')?.addEventListener('click', () => {

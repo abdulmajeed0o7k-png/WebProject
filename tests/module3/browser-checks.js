@@ -142,7 +142,7 @@ async function session(browser, id, width = 1366) {
     await t.waitForSelector('.modal.show', { visible: true });
     await Promise.all([t.waitForNavigation(), t.click('.modal.show .btn-primary')]);
     const flash = await t.$eval('.notice', (el) => el.textContent.trim());
-    expect(flash.includes('checkout recorded'), flash);
+    expect(flash.includes('collected'), flash);
     return flash;
   });
   await check('B09', 'Inspection form: selection enables fields and damage needs a note', async () => {
