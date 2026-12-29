@@ -3,7 +3,37 @@ declare(strict_types=1);
 
 const BOOKING_OWNER_CANCEL_NOTE = 'Cancelled by the account holder';
 
-function reservation_rows(array $user, bool $upcoming = false): array
+// The status filters. "Missed" is only a label: a confirmed booking that ended with no check-in.
+const BOOKING_FILTERS = [
+    'UPCOMING' => "b.status IN ('CONFIRMED','CHECKED_IN') AND b.end_at > NOW()",
+    'CONFIRMED' => "b.status = 'CONFIRMED' AND b.end_at > NOW()",
+    'CHECKED_IN' => "b.status = 'CHECKED_IN'",
+    'COMPLETED' => "b.status = 'COMPLETED'",
+    'MISSED' => "b.status = 'CONFIRMED' AND b.end_at <= NOW()",
+    'CANCELLED' => "b.status = 'CANCELLED'",
+];
+
+function booking_badge(array $booking): string
+{
+    $missed = $booking['status'] === 'CONFIRMED' && $booking['end_at'] <= date('Y-m-d H:i:s');
+    return $missed ? badge('WARNING', 'Missed') : badge($booking['status']);
+}
+
+function booking_hours(string $start, string $end): string
+{
+    $minutes = intdiv(strtotime($end) - strtotime($start), 60);
+    $parts = [];
+    if ($minutes >= 60) {
+        $parts[] = intdiv($minutes, 60) . (intdiv($minutes, 60) === 1 ? ' hour' : ' hours');
+    }
+    if ($minutes % 60) {
+        $parts[] = $minutes % 60 . ' minutes';
+    }
+    return implode(' ', $parts);
+}
+
+// Administrators see every booking. Other users see only their own.
+function reservation_rows(array $user, bool $upcoming = false, array $filters = []): array
 {
     $params = [];
     $where = [];
@@ -11,16 +41,70 @@ function reservation_rows(array $user, bool $upcoming = false): array
         $where[] = 'b.user_id = ?';
         $params[] = $user['user_id'];
     }
-    if ($upcoming) {
-        $where[] = "b.status IN ('CONFIRMED','CHECKED_IN') AND b.end_at >= NOW()";
+    $status = $upcoming ? 'UPCOMING' : input('status', $filters);
+    if (isset(BOOKING_FILTERS[$status])) {
+        $where[] = BOOKING_FILTERS[$status];
+    }
+    if ($reference = input('reference', $filters)) {
+        $where[] = 'b.qr_reference = ?';
+        $params[] = $reference;
+    }
+    if (($search = input('q', $filters)) !== '') {
+        $where[] = '(b.qr_reference LIKE ? OR u.full_name LIKE ? OR u.university_id LIKE ?)';
+        array_push($params, like_pattern($search), like_pattern($search), like_pattern($search));
+    }
+    if ($lab = input('lab', $filters)) {
+        $where[] = 's.lab_id = ?';
+        $params[] = $lab;
+    }
+    if ($date = input('date', $filters)) {
+        $where[] = 'DATE(b.start_at) = ?';
+        $params[] = $date;
     }
     $filter = $where ? 'WHERE ' . implode(' AND ', $where) : '';
-    $sort = $upcoming ? 'ASC' : 'DESC';
-    return query("SELECT b.*, s.space_name, s.space_type, l.lab_name, u.full_name FROM lab_bookings b
+    $sort = $status === 'UPCOMING' ? 'ASC' : 'DESC';
+    return query("SELECT b.*, s.space_name, s.space_type, l.lab_name, l.location, u.full_name, u.university_id FROM lab_bookings b
         JOIN lab_spaces s USING (space_id) JOIN labs l USING (lab_id) JOIN users u USING (user_id)
-        $filter ORDER BY b.start_at $sort", $params)->fetchAll();
+        $filter ORDER BY b.start_at $sort, b.booking_id $sort", $params)->fetchAll();
 }
 
+// Checks out sessions whose end time has passed, so a forgotten check-out does not keep the space locked.
+function complete_ended_sessions(): void
+{
+    $ended = query("SELECT booking_id FROM lab_bookings WHERE status = 'CHECKED_IN' AND end_at <= NOW()")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($ended as $id) {
+        query("UPDATE lab_bookings SET status = 'COMPLETED', check_out_at = end_at
+            WHERE booking_id = ? AND status = 'CHECKED_IN'", [$id]);
+    }
+}
+
+// Reads the date, start time and end time from the search form. Returns null when no time is chosen.
+function booking_slot(array $source): ?array
+{
+    [$date, $start, $end] = [input('date', $source), input('start', $source), input('end', $source)];
+    if ($date === '' && $start === '' && $end === '') {
+        return null;
+    }
+    if ($date === '' || $start === '' || $end === '') {
+        throw new FormError('Choose the date, the start time and the end time.');
+    }
+    return checked_booking_length(resource_interval(['start' => $date . 'T' . $start, 'end' => $date . 'T' . $end]));
+}
+
+// Only laboratory bookings use this rule. Closures and equipment borrowing may be longer.
+function checked_booking_length(array $slot): array
+{
+    if (substr($slot[0], 0, 10) !== substr($slot[1], 0, 10)) {
+        throw new FormError('A booking must start and end on the same day.');
+    }
+    $minutes = (strtotime($slot[1]) - strtotime($slot[0])) / 60;
+    if ($minutes < 30 || $minutes > 480) {
+        throw new FormError('A booking must be between 30 minutes and 8 hours long.');
+    }
+    return $slot;
+}
+
+// Active rooms and workstations that match the search. With a time, only the free ones are listed.
 function listed_spaces(array $filters = [], ?array $interval = null): array
 {
     $sql = "SELECT s.*, l.lab_name, l.location FROM lab_spaces s JOIN labs l USING (lab_id)
@@ -70,7 +154,7 @@ function overlapping_space_scope(array $space): array
 
 function save_booking(array $user): void
 {
-    $slot = resource_interval($_POST);
+    $slot = checked_booking_length(resource_interval($_POST));
     $purpose = field('purpose', 'Purpose', 255);
     $spaceId = filter_var(input('space_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $editId = array_key_exists('booking_id', $_POST)
@@ -79,14 +163,30 @@ function save_booking(array $user): void
     if ($spaceId === false || $editId === false) {
         throw new FormError('Select a valid space and booking.');
     }
-    transaction(function () use ($user, $slot, $purpose, $spaceId, $editId): void {
+    $reference = transaction(function () use ($user, $slot, $purpose, $spaceId, $editId): string {
         locked_user($user);
         $space = query('SELECT space_id, parent_room_id, space_type FROM lab_spaces WHERE space_id = ?', [$spaceId])->fetch();
         if (!$space) {
             throw new FormError('Select an existing room or workstation.');
         }
+        $rooms = [(int) ($space['parent_room_id'] ?? $spaceId)];
+        $reference = '';
+        if ($editId) {
+            $current = query('SELECT b.qr_reference, COALESCE(s.parent_room_id, s.space_id) AS room_id FROM lab_bookings b
+                JOIN lab_spaces s USING (space_id) WHERE b.booking_id = ? AND b.user_id = ?', [$editId, $user['user_id']])->fetch();
+            if (!$current) {
+                throw new FormError('Select one of your own bookings.');
+            }
+            $reference = $current['qr_reference'];
+            $rooms[] = (int) $current['room_id'];
+        }
         // All writes for a room and its workstations serialize on the same room row.
-        query('SELECT space_id FROM lab_spaces WHERE space_id = ? FOR UPDATE', [$space['parent_room_id'] ?? $spaceId]);
+        // A move locks the old and the new room, lowest ID first, so two moves cannot block each other.
+        $rooms = array_unique($rooms);
+        sort($rooms);
+        foreach ($rooms as $roomId) {
+            query('SELECT space_id FROM lab_spaces WHERE space_id = ? FOR UPDATE', [$roomId])->fetch();
+        }
         $space = query("SELECT s.space_id, s.parent_room_id, s.space_type FROM lab_spaces s
             JOIN labs l USING (lab_id) LEFT JOIN lab_spaces room ON room.space_id = s.parent_room_id
             WHERE s.space_id = ? AND s.status = 'ACTIVE' AND l.status = 'ACTIVE'
@@ -98,23 +198,26 @@ function save_booking(array $user): void
             throw new FormError('A laboratory restriction prevents this reservation.');
         }
         if ($editId) {
-            $updated = query("UPDATE lab_bookings SET start_at = ?, end_at = ?, purpose = ?
-                WHERE booking_id = ? AND user_id = ? AND space_id = ? AND status = 'CONFIRMED' AND start_at > NOW()",
-                [...$slot, $purpose, $editId, $user['user_id'], $spaceId]);
+            $updated = query("UPDATE lab_bookings SET space_id = ?, start_at = ?, end_at = ?, purpose = ?
+                WHERE booking_id = ? AND user_id = ? AND status = 'CONFIRMED' AND start_at > NOW()",
+                [$spaceId, ...$slot, $purpose, $editId, $user['user_id']]);
             if (!$updated->rowCount()) {
                 throw new FormError('This booking is no longer editable or there are no changes to save.');
             }
         } else {
+            $reference = resource_reference('BK');
             query('INSERT INTO lab_bookings (user_id, space_id, start_at, end_at, purpose, qr_reference) VALUES (?,?,?,?,?,?)',
-                [$user['user_id'], $spaceId, ...$slot, $purpose, resource_reference('BK')]);
+                [$user['user_id'], $spaceId, ...$slot, $purpose, $reference]);
         }
+        return $reference;
     });
     set_flash($editId ? 'Reservation updated.' : 'Your laboratory reservation is confirmed.');
-    redirect('bookings');
+    redirect('bookings', ['reference' => $reference]);
 }
 
 function update_booking_session(array $user): void
 {
+    complete_ended_sessions();
     $id = filter_var(input('booking_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     if ($id === false) {
         throw new FormError('Select a valid booking.');
@@ -136,6 +239,11 @@ function update_booking_session(array $user): void
             "status = 'CONFIRMED' AND NOW() >= start_at AND NOW() < end_at", 'You are checked in.'],
         'check_out' => ["status = 'COMPLETED', check_out_at = NOW()", "status = 'CHECKED_IN'", 'You are checked out.'],
     };
+    $booked = query('SELECT status, qr_reference FROM lab_bookings WHERE booking_id = ? AND user_id = ?', [$id, $user['user_id']])->fetch();
+    if ($action === 'check_out' && $booked && $booked['status'] === 'COMPLETED') {
+        set_flash('This session has already ended and is checked out.');
+        redirect('bookings', ['reference' => $booked['qr_reference']]);
+    }
     transaction(function () use ($user, $id, $action, $change): void {
         locked_user($user);
         if ($action === 'check_in') {
@@ -163,7 +271,7 @@ function update_booking_session(array $user): void
         }
     });
     set_flash($change[2]);
-    redirect('bookings');
+    redirect('bookings', ['reference' => $booked['qr_reference']]);
 }
 
 function can_delete_cancelled_booking(array $booking): bool
