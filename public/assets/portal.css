@@ -265,6 +265,9 @@ summary { cursor: pointer; }
 .section-header p { margin-top: .25rem; color: var(--muted); font-size: .94rem; max-width: 75ch; }
 .section-header > span { color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
 .section-header + .panel + .panel { margin-top: 1rem; }
+.module-label { display: inline-block; margin-bottom: .3rem; color: var(--teal); font-size: .85rem; font-weight: 600; }
+.section-block[id] { scroll-margin-top: 5.5rem; }
+.section-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
 .panel-padding { padding: clamp(1.1rem, 2.4vw, 1.6rem); }
 .panel-padding h2 + p, .panel-padding h3 + p { margin-top: .4rem; }

@@ -8,6 +8,7 @@ MyFKLab is a local prototype for the UMPSA Faculty of Computing laboratory equip
 2. Start **Apache** and **MySQL** in the XAMPP Control Panel. Open [phpMyAdmin](http://localhost/phpmyadmin/).
 3. Import [database/schema.sql](database/schema.sql). It creates the `myfklab` database and its tables.
 4. For the classroom demo, import [database/demo.sql](database/demo.sql) once into the fresh database. It adds fictional accounts and sample lab, equipment, booking, loan, and penalty records.
+   For fuller dashboards, import [database/sample_data.sql](database/sample_data.sql) once after it. It removes earlier bookings, borrowings, incidents and penalties, keeps every account, and adds invented students, staff, equipment and four months of activity. Make a backup first.
 5. Open [MyFKLab](http://localhost/WebProject/). Apache redirects the project root to `public/`.
 
 The default development connection uses `127.0.0.1:3306`, database `myfklab`, user `root`, and a blank password. If your MySQL port or credentials differ, copy `app/config.local.example.php` to `app/config.local.php` and change the values. You can also set `MYFKLAB_DB_HOST`, `MYFKLAB_DB_PORT`, `MYFKLAB_DB_NAME`, `MYFKLAB_DB_USER`, and `MYFKLAB_DB_PASSWORD`. Local file values override the environment.
