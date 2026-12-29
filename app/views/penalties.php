@@ -100,20 +100,12 @@ $penaltyActions = function (array $row) use ($reference, $dialog): void { $id = 
         <?php endif ?>
         <?php if (!$reference): ?><a class="text-link fw-semibold" href="<?= e(page_url('penalties', ['reference' => $row['qr_reference']])) ?>">Receipt</a><?php endif ?>
     </div>
-    <?php if ($payable) $dialog('record_payment-' . $id, 'Record payment',
-        $row['full_name'] . ' · ' . $row['qr_reference'] . ' · ' . money($row['fine_amount']), function () use ($row, $reference): void { ?>
+    <?php if ($payable) $dialog('record_payment-' . $id, 'Record payment', '', function () use ($row, $reference): void { ?>
         <form method="post" action="<?= e(page_url('penalties', $reference ? ['reference' => $row['qr_reference']] : ['view' => 'history'])) ?>" class="stack-form d-grid">
             <?php csrf_field() ?><input type="hidden" name="action" value="record_payment"><input type="hidden" name="id" value="<?= e($row['penalty_id']) ?>">
-            <label class="form-label" for="receipt-<?= e($row['penalty_id']) ?>">Verified receipt reference</label>
-            <input class="form-control" id="receipt-<?= e($row['penalty_id']) ?>" name="payment_receipt" value="" maxlength="100" required autocomplete="off" spellcheck="false"
-                aria-describedby="receipt-help-<?= e($row['penalty_id']) ?>" data-penalty-reference="<?= e($row['qr_reference']) ?>">
-            <p class="form-text mt-0 mb-1" id="receipt-help-<?= e($row['penalty_id']) ?>">Enter the transaction reference from the verified payment slip, not the penalty reference
-                <span class="ref"><?= e($row['qr_reference']) ?></span>.</p>
-            <label class="form-label" for="amount-<?= e($row['penalty_id']) ?>">Amount received (RM)</label>
-            <input class="form-control" id="amount-<?= e($row['penalty_id']) ?>" name="paid_amount" inputmode="decimal" pattern="\d{1,8}(\.\d{1,2})?" required autocomplete="off"
-                placeholder="<?= e(number_format((float) $row['fine_amount'], 2, '.', '')) ?>" data-money data-expected="<?= e(number_format((float) $row['fine_amount'], 2, '.', '')) ?>">
-            <p class="form-text mt-0 mb-1">Only the full fine of <?= e(money($row['fine_amount'])) ?> is accepted. Demerit points stay on record.</p>
-            <div class="dialog-actions d-flex justify-content-end gap-2 mt-2"><button type="submit" class="btn btn-primary">Record full payment</button></div>
+            <p class="mb-1"><strong><?= e($row['full_name']) ?></strong> paid <strong><?= e(money($row['fine_amount'])) ?></strong> in full?</p>
+            <p class="form-text mt-0 mb-1">A receipt number is created automatically. Demerit points stay on record.</p>
+            <div class="dialog-actions d-flex justify-content-end gap-2 mt-2"><button type="submit" class="btn btn-primary">Confirm payment</button></div>
         </form>
     <?php }); ?>
     <?php if (in_array($row['status'], ['ISSUED', 'PAID'], true)) $dialog('void_penalty-' . $id, 'Void penalty',

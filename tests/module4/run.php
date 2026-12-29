@@ -450,17 +450,14 @@ check('P05', 'FR405', 'Recording a verified payment', function () use ($staff, $
     $penalty = penalty_for($pdo, $manualId);
     $id = (string) $penalty['penalty_id'];
     $staff->get('penalties', ['view' => 'history']);
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => strtolower($noticeRef), 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Penalty reference as receipt');
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'REC-DEMO-1401', 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Duplicate receipt');
-    foreach (['10.00' => 'Partial payment', '30.51' => 'Excessive payment', '' => 'Missing amount'] as $amount => $case) {
-        status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'BURSARY-QA4-0001', 'paid_amount' => (string) $amount], ['view' => 'history']), 422, $case);
-    }
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'bursary-qa4-0001', 'paid_amount' => '30.50'], ['view' => 'history']), 303, 'Payment');
+    expect(str_contains($staff->get('penalties', ['view' => 'history'])['body'], 'paid <strong>RM 30.50</strong> in full?'), 'The confirmation does not name the amount');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'paid_amount' => '1.00', 'payment_receipt' => 'TYPED-REF'], ['view' => 'history']), 303, 'Payment');
     $paid = penalty_for($pdo, $manualId);
-    expect($paid['status'] === 'PAID' && $paid['payment_receipt'] === 'BURSARY-QA4-0001' && $paid['paid_amount'] === $paid['fine_amount'] && $paid['paid_at'], 'Payment not stored');
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id, 'payment_receipt' => 'BURSARY-QA4-0002', 'paid_amount' => '30.50'], ['view' => 'history']), 422, 'Second payment');
+    expect($paid['status'] === 'PAID' && preg_match('/\AREC-[0-9A-F]{16}\z/', (string) $paid['payment_receipt']) && $paid['paid_amount'] === $paid['fine_amount'] && $paid['paid_at'], 'Payment not stored');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $id], ['view' => 'history']), 422, 'Second payment');
+    expect(penalty_for($pdo, $manualId)['payment_receipt'] === $paid['payment_receipt'], 'The receipt number changed');
     expect((int) $paid['demerit_points'] === 15, 'Paying changed the points');
-    return 'PAID with BURSARY-QA4-0001 (RM 30.50); own reference, duplicate, partial, excessive and second payment refused';
+    return 'PAID in full (RM 30.50) with receipt ' . $paid['payment_receipt'] . '; typed amount and reference ignored; second payment refused';
 });
 
 // Demerit thresholds (Table 3) -----------------------------------------------------------------------------------
@@ -709,10 +706,10 @@ check('M01', 'FR405', 'Voiding a paid penalty keeps its payment in collections o
     $id = fixture_incident($pdo, 944, 'POLICY_BREACH', 'QA payment accounting');
     status_is(issue($staff, $id, '20.00'), 303, 'Issue');
     $penalty = penalty_for($pdo, $id);
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id'], 'payment_receipt' => 'BURSARY-QA4-0100', 'paid_amount' => '20.00'], ['view' => 'history']), 303, 'Pay');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id']], ['view' => 'history']), 303, 'Pay');
     status_is($staff->post('penalties', ['action' => 'void_penalty', 'id' => (string) $penalty['penalty_id'], 'void_reason' => 'QA: issued to the wrong account.'], ['view' => 'history']), 303, 'Void');
     $void = penalty_for($pdo, $id);
-    expect($void['status'] === 'VOID' && (float) $void['paid_amount'] === 20.0 && $void['payment_receipt'] === 'BURSARY-QA4-0100', 'Payment not kept on the voided record');
+    expect($void['status'] === 'VOID' && (float) $void['paid_amount'] === 20.0 && str_starts_with((string) $void['payment_receipt'], 'REC-'), 'Payment not kept on the voided record');
     $sql = row($pdo, "SELECT SUM(CASE WHEN status <> 'VOID' THEN fine_amount ELSE 0 END) AS fines, SUM(paid_amount) AS paid,
         SUM(CASE WHEN status <> 'VOID' THEN fine_amount - paid_amount ELSE 0 END) AS balance FROM penalties");
     $page = $staff->get('penalties', ['view' => 'reports'])['body'];
@@ -745,7 +742,7 @@ check('M02', 'FR405', 'A penalty without a fine is never overdue or unpaid', fun
     foreach (['history' => $history, 'receipt' => $receipt] as $name => $body) {
         expect(str_contains($body, $penalty['qr_reference']) && !str_contains($body, '>Overdue</span>') && !str_contains($body, 'record_payment-' . $penalty['penalty_id']), "Overdue or payable on the $name");
     }
-    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id'], 'payment_receipt' => 'BURSARY-QA4-ZERO', 'paid_amount' => '0'], ['view' => 'history']), 422, 'Payment for RM 0');
+    status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => (string) $penalty['penalty_id']], ['view' => 'history']), 422, 'Payment for RM 0');
     expect(penalty_for($pdo, $id)['status'] === 'ISSUED', 'A payment was stored');
     $student = new Browser($base);
     $student->signIn('QA4006');
@@ -763,7 +760,7 @@ check('M03', 'UC09', 'Payments received follow the payment date and include void
         $id = fixture_incident($pdo, 946, 'LATE_RETURN', $note);
         status_is(issue($staff, $id, $fine), 303, 'Issue');
         $penalty = (string) penalty_for($pdo, $id)['penalty_id'];
-        status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $penalty, 'payment_receipt' => "BURSARY-QA4-020$n", 'paid_amount' => $fine], ['view' => 'history']), 303, 'Pay');
+        status_is($staff->post('penalties', ['action' => 'record_payment', 'id' => $penalty], ['view' => 'history']), 303, 'Pay');
         // Issued in January and paid on 28 February 2024, late in the day.
         $pdo->exec("UPDATE penalties SET issued_at = '2024-01-10 09:00:00', paid_at = '2024-02-28 23:30:00' WHERE penalty_id = $penalty");
     }
@@ -786,7 +783,8 @@ check('S01', 'FR401', 'Penalty search by keyword, status and type', function () 
     expect(str_contains($byId, '3 matching penalties'), 'Search by university ID');
     $byRef = $staff->get('penalties', ['view' => 'history', 'q' => strtolower(substr($noticeRef, 3, 8))])['body'];
     expect(str_contains($byRef, $noticeRef) && str_contains($byRef, '1 matching penalty'), 'Search by part of a reference');
-    $byReceipt = $staff->get('penalties', ['view' => 'history', 'q' => 'BURSARY-QA4-0001'])['body'];
+    $receipt = (string) value($pdo, 'SELECT payment_receipt FROM penalties WHERE qr_reference = ?', [$noticeRef]);
+    $byReceipt = $staff->get('penalties', ['view' => 'history', 'q' => $receipt])['body'];
     expect(str_contains($byReceipt, $noticeRef), 'Search by payment receipt');
     $void = $staff->get('penalties', ['view' => 'history', 'status' => 'VOID'])['body'];
     $voidCount = (int) value($pdo, "SELECT COUNT(*) FROM penalties WHERE status = 'VOID'");

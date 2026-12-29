@@ -337,35 +337,13 @@ function record_penalty_payment(array $staff): string
     if ((float) $penalty['fine_amount'] <= 0) {
         throw new FormError('This penalty has no fine, so there is no payment to record.');
     }
-    $receipt = strtoupper(field('payment_receipt', 'Payment receipt reference', 100));
-    if ($receipt === strtoupper($penalty['qr_reference'])) {
-        throw new FormError('Enter the verified payment transaction reference, not the penalty reference.');
-    }
-    if (query('SELECT 1 FROM penalties WHERE qr_reference = ?', [$receipt])->fetch()) {
-        throw new FormError('That is a penalty reference. Enter the verified payment transaction reference.');
-    }
-    // Full payment only: the amount must equal the fine, compared in sen.
-    $amount = input('paid_amount');
-    if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/D', $amount)) {
-        throw new FormError('Enter the amount received, with up to two decimal places.');
-    }
-    $difference = (int) round((float) $amount * 100) - (int) round((float) $penalty['fine_amount'] * 100);
-    if ($difference !== 0) {
-        throw new FormError(($difference < 0 ? 'Partial payments are not accepted.' : 'The amount is more than the fine.')
-            . ' The full payment for this penalty is ' . money($penalty['fine_amount']) . '.');
-    }
-    try {
-        query("UPDATE penalties SET status = 'PAID', payment_receipt = ?, paid_amount = fine_amount, paid_at = NOW()
-            WHERE penalty_id = ? AND status = 'ISSUED'", [$receipt, $penaltyId]);
-    } catch (PDOException $error) {
-        if (is_duplicate($error)) {
-            throw new FormError('That payment receipt reference is already recorded.');
-        }
-        throw $error;
-    }
+    // Staff confirm that the fine was paid in full, so the amount is the fine and the system creates the receipt number.
+    $receipt = resource_reference('REC');
+    query("UPDATE penalties SET status = 'PAID', payment_receipt = ?, paid_amount = fine_amount, paid_at = NOW()
+        WHERE penalty_id = ? AND status = 'ISSUED'", [$receipt, $penaltyId]);
     audit((int) $staff['user_id'], 'penalties', $penaltyId, 'RECORD_PAYMENT',
-        'Recorded verified full payment receipt ' . $receipt . '.');
-    return 'Verified full payment recorded. Demerit points are unchanged.';
+        'Confirmed full payment of ' . money($penalty['fine_amount']) . '. Receipt ' . $receipt . '.');
+    return 'Payment of ' . money($penalty['fine_amount']) . ' recorded. Receipt ' . $receipt . '. Demerit points are unchanged.';
 }
 
 function dismiss_incident(array $staff): string

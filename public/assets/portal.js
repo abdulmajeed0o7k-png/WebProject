@@ -73,16 +73,6 @@ markMissingPhotos(document);
 // After a failed submission the page marks the form's dialog so it reopens next to its error.
 document.querySelector('dialog[data-reopen]')?.showModal();
 
-// Record payment: the receipt must be the payment transaction reference, never the penalty's own reference.
-// The server enforces the same rule; this only explains it before submitting.
-document.addEventListener('input', (event) => {
-    const field = event.target.closest?.('[data-penalty-reference]');
-    if (field) {
-        const same = field.value.trim().toUpperCase() === field.dataset.penaltyReference.toUpperCase();
-        field.setCustomValidity(same ? 'Enter the payment transaction reference, not the penalty reference.' : '');
-    }
-});
-
 document.addEventListener('click', (event) => {
     const opener = event.target.closest('[data-dialog]');
     if (opener) {

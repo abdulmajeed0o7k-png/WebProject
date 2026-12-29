@@ -8,13 +8,6 @@ function formatMoney(field) {
     field.setCustomValidity(value === '' || valid ? '' : 'Enter an amount such as 25 or 25.50, with up to two decimal places.');
     if (valid) {
         field.value = Number(value).toFixed(2);
-        // Full payment only: the amount must equal the fine.
-        const { expected } = field.dataset;
-        if (expected !== undefined && field.value !== expected) {
-            field.setCustomValidity(Number(value) < Number(expected)
-                ? `Partial payments are not accepted. Enter the full fine of RM ${expected}.`
-                : `The amount is more than the fine of RM ${expected}.`);
-        }
     }
     return valid;
 }
