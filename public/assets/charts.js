@@ -178,7 +178,7 @@ function lineChart(holder, rows, width) {
     return svg;
 }
 
-// Shortens labels that are wider than their column. Only charts inside [data-fit-labels] use it.
+// Shortens labels that are wider than their column.
 function fitLabels(chart) {
     chart.querySelectorAll('.chart-mark text:first-of-type').forEach((node) => {
         const room = Number(node.getAttribute('x'));
@@ -206,7 +206,7 @@ function draw(holder) {
     const chart = holder.dataset.chart === 'line' ? lineChart(holder, rows, width) : horizontalBars(holder, rows, width);
     holder.querySelector('svg')?.remove();
     holder.prepend(chart);
-    if (holder.closest('[data-fit-labels]')) fitLabels(chart);
+    fitLabels(chart);
     if (!holder.hasAttribute('aria-label')) {
         holder.setAttribute('aria-label', `${holder.dataset.title ?? 'Chart'}. The data table below lists every value.`);
     }

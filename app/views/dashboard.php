@@ -2,6 +2,7 @@
 $role = $user['role'];
 $date = date('l, d F Y');
 $firstName = explode(' ', trim($user['full_name']), 2)[0];
+$greeting = str_ends_with($firstName, '.') ? trim($user['full_name']) : $firstName; // "Dr." is a title, so the full name is used.
 $personalBookings = in_array($role, BOOKERS, true);
 if ($personalBookings || $role === 'LAB_ADMIN') {
     complete_ended_sessions();
@@ -21,7 +22,7 @@ $stats = match ($role) {
     ],
     'FACULTY_STAFF' => [
         ['Upcoming bookings', count($bookingRows), 'Your scheduled lab sessions', 'calendar', 'teal'],
-        ['Available labs', count(active_labs()), 'Faculty of Computing inventory', 'flask', 'blue'],
+        ['Available labs', open_lab_count(), 'Faculty of Computing inventory', 'flask', 'blue'],
     ],
     'TECHNICAL_STAFF' => [
         ['Equipment units', (int) query('SELECT COUNT(*) FROM equipment')->fetchColumn(), 'Physical units on record', 'box', 'blue'],
@@ -31,7 +32,7 @@ $stats = match ($role) {
     ],
     'LAB_ADMIN' => [
         ['Upcoming bookings', count($bookingRows), 'Across all laboratory spaces', 'calendar', 'teal'],
-        ['Active laboratories', count(active_labs()), 'Open for scheduled use', 'flask', 'blue'],
+        ['Active laboratories', open_lab_count(), 'Open for scheduled use', 'flask', 'blue'],
         ['Outstanding fines', money($penaltySummary['balance']), 'Unpaid issued penalties', 'chart', 'gold'],
     ],
     'SYSTEM_ADMIN' => [
@@ -90,7 +91,7 @@ $tilePages = match ($role) {
 <section class="dashboard-hero">
     <div class="hero-copy">
         <p class="hero-label">Faculty of Computing</p>
-        <h1>Welcome, <?= e($firstName) ?>.</h1>
+        <h1>Welcome, <?= e($greeting) ?>.</h1>
         <p><?= $role === 'STUDENT' ? 'Manage your lab bookings, equipment and borrowing clearance from your student dashboard.'
             : 'Manage your laboratory activity and access the tools assigned to your account.' ?></p>
     </div>

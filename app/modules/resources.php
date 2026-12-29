@@ -26,6 +26,13 @@ function active_labs(): array
     return query("SELECT lab_id, lab_name FROM labs WHERE status = 'ACTIVE' ORDER BY lab_name")->fetchAll();
 }
 
+// Laboratories that can be used now. A laboratory set to Inactive has an inactive room.
+function open_lab_count(): int
+{
+    return (int) query("SELECT COUNT(*) FROM labs l WHERE l.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM lab_spaces s
+        WHERE s.lab_id = l.lab_id AND s.space_type = 'ROOM' AND s.status = 'ACTIVE' AND " . SPACE_INACTIVE . ')')->fetchColumn();
+}
+
 function locked_user(array $user): void
 {
     $row = query('SELECT role, account_status, auth_version FROM users WHERE user_id = ? FOR UPDATE', [$user['user_id']])->fetch();

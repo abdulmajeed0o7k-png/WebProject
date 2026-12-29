@@ -28,7 +28,7 @@ $myLabs = query("SELECT l.lab_name, COUNT(*) AS bookings FROM lab_bookings b JOI
         <?php stat_card('Hours in the lab', number_format((float) $mine['hours'], 2), 'From check-in to check-out', 'clock', 'blue'); ?>
         <?php stat_card('Missed bookings', (int) $mine['missed'], 'Ended with no check-in', 'alert', 'gold'); ?>
     </div>
-    <div class="row row-cols-1 row-cols-lg-2 g-3 mt-0" data-fit-labels>
+    <div class="row row-cols-1 row-cols-lg-2 g-3 mt-0">
         <div class="col d-grid"><?php report_chart('My bookings by month', 'Without cancelled bookings (bookings table, COUNT).', $myMonths, 'Bookings', 'You have no bookings in the last four months.', null, 'line'); ?></div>
         <div class="col d-grid"><?php report_chart('My bookings by laboratory', 'Without cancelled bookings (bookings joined with spaces and labs, COUNT).', $myLabs, 'Bookings', 'You have not booked a laboratory yet.', null, 'bar'); ?></div>
     </div>

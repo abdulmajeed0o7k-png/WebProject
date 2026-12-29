@@ -213,7 +213,8 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     $units = query('SELECT e.*, m.model_name, m.category, l.lab_name FROM equipment e JOIN equipment_models m USING (model_id)
         JOIN labs l USING (lab_id) WHERE ' . implode(' AND ', $where) . '
         ORDER BY e.qr_reference IS NULL DESC, e.asset_tag', $params)->fetchAll();
-    module1_heading('Equipment inventory', 'Add, edit or delete physical units and keep their service status and QR tags current.',
+    module1_heading('Equipment inventory', $manage ? 'Add, edit or delete physical units and keep their service status and QR tags current.'
+        : 'See every physical unit, its service status and its QR tag.',
         $manage ? page_url('inventory', ['view' => 'new-unit']) : null, $manage ? 'Add unit' : null, true);
     module1_alerts($error, $message);
     $archivedLink = page_url('inventory', ['view' => 'archived']);

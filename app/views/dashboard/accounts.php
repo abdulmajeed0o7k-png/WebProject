@@ -30,7 +30,7 @@ $studentProgrammes = query("SELECT COALESCE(NULLIF(TRIM(programme), ''), 'Progra
         <?php stat_card('Password reset requests', count(password_requests()), 'Waiting for your approval', 'lock', 'gold'); ?>
         <?php stat_card('Deactivated accounts', $accountStatus['DEACTIVATED'], 'Cannot sign in', 'user', 'blue'); ?>
     </div>
-    <div class="row row-cols-1 row-cols-lg-2 g-3" data-fit-labels>
+    <div class="row row-cols-1 row-cols-lg-2 g-3">
         <div class="col d-grid"><?php report_chart('Student registrations by month', 'By the date the account was created (users table, COUNT).', $registrations, 'Students', 'No students registered in the last six months.', null, 'line'); ?></div>
         <div class="col d-grid"><?php report_chart('Accounts by status', 'Every account is counted once (users table, COUNT).', array_combine(array_map('label', array_keys($accountStatus)), $accountStatus), 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>
         <div class="col d-grid"><?php report_chart('Accounts by role', 'Every account is counted once (users table, COUNT).', $roleRows, 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>

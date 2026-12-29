@@ -76,7 +76,7 @@ $shown = date_label($from, 'j M Y') . ' to ' . date_label($to, 'j M Y') . ($labI
         <?php stat_card('Occupied hours', $hours(array_sum($occupancyRows)), 'From check-in to check-out', 'clock', 'blue'); ?>
         <?php stat_card('Upcoming closures', $closureCount, 'Planned and not started yet', 'lock', 'gold'); ?>
     </div>
-    <div class="row row-cols-1 row-cols-lg-2 g-3" data-fit-labels>
+    <div class="row row-cols-1 row-cols-lg-2 g-3">
         <div class="col-lg-12 d-grid"><?php report_chart('Bookings by day', 'By start date, without cancelled bookings (bookings table, COUNT).', $dayRows, 'Bookings', 'No bookings are planned for these dates.', null, 'line'); ?></div>
         <div class="col d-grid"><?php report_chart('Bookings by status', 'Missed means confirmed with no check-in before the end time (bookings table, COUNT).', $statusRows, 'Bookings', 'No bookings are recorded for these dates.', null, 'bar'); ?></div>
         <div class="col d-grid"><?php report_chart('Occupied hours by laboratory', 'Completed sessions (bookings joined with spaces and labs, SUM).', $occupancyRows, 'Hours', 'No completed sessions fall in these dates.', $hours, 'bar'); ?></div>

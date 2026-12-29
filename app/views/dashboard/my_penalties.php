@@ -17,7 +17,7 @@ foreach (query("SELECT v.violation_type, SUM(p.demerit_points) AS points FROM pe
         <?php stat_card('Outstanding fines', money($penaltySummary['balance']), 'Not paid yet', 'list', 'blue'); ?>
         <?php stat_card('Fines paid', money($penaltySummary['paid']), 'Confirmed by staff', 'check', 'teal'); ?>
     </div>
-    <div class="row g-3 mt-0" data-fit-labels><div class="col-lg-6 d-grid"><?php report_chart('My demerit points by violation', 'Without voided penalties (penalties joined with violations, SUM).', $pointsByType, 'Points', 'You have no demerit points.', null, 'bar'); ?></div>
+    <div class="row g-3 mt-0"><div class="col-lg-6 d-grid"><?php report_chart('My demerit points by violation', 'Without voided penalties (penalties joined with violations, SUM).', $pointsByType, 'Points', 'You have no demerit points.', null, 'bar'); ?></div>
         <div class="col-lg-6 d-grid"><section class="card panel-padding" aria-labelledby="latest-penalties-heading"><h3 id="latest-penalties-heading">Latest penalties</h3>
             <?php if (!$latestPenalties): ?><?php empty_state('You have no penalties.'); ?><?php else: ?>
                 <ul class="list-group list-group-flush mt-2"><?php foreach ($latestPenalties as $row): ?>

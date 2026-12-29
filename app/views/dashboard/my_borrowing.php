@@ -19,7 +19,7 @@ $nextDue = $activeItems ? min(array_column($activeItems, 'expected_return_at')) 
         <?php stat_card('Overdue items', count($overdueItems), 'Active items beyond their deadline', 'alert', 'gold'); ?>
         <?php stat_card('Next return', $nextDue ? date_label($nextDue, 'd M, g:i A') : 'None', $nextDue ? 'Return it to the borrowing desk' : 'You have nothing on loan', 'calendar', 'blue'); ?>
     </div>
-    <div class="row g-3 mt-0" data-fit-labels><div class="col-lg-6 d-grid"><?php report_chart('Condition of my returned items', 'From the return inspection (borrowing items joined with requests, COUNT).', $myReturns, 'Items', 'You have not returned any equipment yet.', null, 'bar'); ?></div>
+    <div class="row g-3 mt-0"><div class="col-lg-6 d-grid"><?php report_chart('Condition of my returned items', 'From the return inspection (borrowing items joined with requests, COUNT).', $myReturns, 'Items', 'You have not returned any equipment yet.', null, 'bar'); ?></div>
         <div class="col-lg-6 d-grid"><section class="card panel-padding" aria-labelledby="with-me-heading"><h3 id="with-me-heading">Equipment with you now</h3>
             <?php if (!$activeItems): ?><?php empty_state('You have no equipment on loan.'); ?><?php else: ?>
                 <ul class="list-group list-group-flush mt-2"><?php foreach (array_slice($activeItems, 0, 5) as $item): $isLate = $item['expected_return_at'] < date('Y-m-d H:i:s'); ?>

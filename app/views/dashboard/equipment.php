@@ -20,7 +20,7 @@ $categoryRows = query("SELECT m.category, COUNT(*) AS units FROM equipment e JOI
     <div class="section-header"><div><h2 id="equipment-heading"><?= $clearanceStaff ? 'Equipment and clearance reports' : 'Equipment reports' ?></h2>
         <p>Physical units by service condition, laboratory and category<?= $clearanceStaff ? ', and students whose latest clearance is approved, by programme' : '' ?>.</p></div>
         <a class="text-link" href="<?= e(page_url('inventory')) ?>">Open equipment inventory</a></div>
-    <div class="row row-cols-1 row-cols-lg-2 g-3" data-fit-labels>
+    <div class="row row-cols-1 row-cols-lg-2 g-3">
         <div class="col d-grid"><?php report_chart('Units by service condition', 'Each physical unit is counted once (equipment table).', $serviceRows, 'Units', 'No equipment units are registered.', null, 'bar'); ?></div>
         <?php if ($clearanceStaff): ?><div class="col d-grid"><?php report_chart('Approved borrowers by programme', 'Latest clearance approved and account active (clearances joined with users).', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.', null, 'bar'); ?></div><?php endif ?>
         <div class="col d-grid"><?php report_chart('Equipment units by laboratory', 'Units by home laboratory, without archived units (equipment joined with labs).', $labRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
