@@ -76,7 +76,12 @@ module1_alerts($error, $message);
                 <div class="input-group"><input class="form-control font-monospace" id="reset-link" readonly value="<?= e($resetLink) ?>">
                     <button type="button" class="btn btn-primary" data-copy="reset-link">Copy link</button></div>
                 <p class="form-text">Give it only to this person. It works once, for <?= e(RESET_LINK_MINUTES) ?> minutes, and is not shown again.</p>
-                <a class="btn btn-outline-primary mt-2" href="<?= e('mailto:' . $account['email'] . '?subject=' . rawurlencode('MyFKLab password reset') . '&body=' . rawurlencode("Open this link within " . RESET_LINK_MINUTES . " minutes to choose a new password:\n\n" . $resetLink)) ?>">Open in my email app</a>
+                <?php
+                $gmail = 'https://mail.google.com/mail/?' . http_build_query(['view' => 'cm', 'fs' => '1', 'to' => $account['email'], 'su' => 'MyFKLab password reset',
+                    'body' => 'Hello ' . $account['full_name'] . ",\n\nOpen this link within " . RESET_LINK_MINUTES . " minutes to choose a new MyFKLab password:\n\n" . $resetLink
+                        . "\n\nThe link works once. If you did not ask for it, ignore this email.\n\nMyFKLab System Administrator"], '', '&', PHP_QUERY_RFC3986);
+                ?>
+                <a class="btn btn-outline-primary mt-2" href="<?= e($gmail) ?>" target="_blank" rel="noopener noreferrer">Write the email in Gmail</a>
             <?php else: ?>
                 <?php $asked = in_array($accountId, password_requests(), true); ?>
                 <?php if ($asked): ?><div class="alert alert-warning mb-3" role="status"><?= icon('lock', 18) ?><span>This person asked for a password reset.</span></div><?php endif ?>
