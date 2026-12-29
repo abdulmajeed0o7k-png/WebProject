@@ -259,7 +259,7 @@ $tilePages = match ($role) {
 <?php endif ?>
 <?php if ($role === 'TECHNICAL_STAFF'): ?>
     <?php
-    // Module 1 reports: a single-table count and a joined clearance report (FR107).
+    // Module 1 reports: one single-table count and three joined counts (FR107).
     $serviceCounts = array_fill_keys(['SERVICEABLE', 'MAINTENANCE', 'MISSING', 'ARCHIVED'], 0);
     foreach (query('SELECT service_status, COUNT(*) AS units FROM equipment GROUP BY service_status')->fetchAll() as $row) {
         $serviceCounts[$row['service_status']] = (int) $row['units'];
@@ -270,13 +270,19 @@ $tilePages = match ($role) {
         WHERE c.status = 'APPROVED' AND u.role = 'STUDENT' AND u.account_status = 'ACTIVE'
         AND c.clearance_id = (SELECT MAX(latest.clearance_id) FROM borrowing_clearances latest WHERE latest.student_id = c.student_id)
         GROUP BY programme ORDER BY students DESC, programme")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $labRows = query("SELECT l.lab_name, COUNT(*) AS units FROM equipment e JOIN labs l ON l.lab_id = e.lab_id
+        WHERE e.service_status <> 'ARCHIVED' GROUP BY l.lab_id, l.lab_name ORDER BY units DESC, l.lab_name")->fetchAll(PDO::FETCH_KEY_PAIR);
+    $categoryRows = query("SELECT m.category, COUNT(*) AS units FROM equipment e JOIN equipment_models m ON m.model_id = e.model_id
+        WHERE e.service_status <> 'ARCHIVED' GROUP BY m.category ORDER BY units DESC, m.category")->fetchAll(PDO::FETCH_KEY_PAIR);
     ?>
     <section class="section-block" aria-labelledby="reports-heading">
         <div class="section-header"><div><h2 id="reports-heading">Equipment and clearance reports</h2>
-            <p>Physical units by service condition, and students whose latest clearance is approved, by programme.</p></div></div>
-        <div class="report-grid">
-            <?php report_chart('Units by service condition', 'Each physical unit is counted once (equipment table).', $serviceRows, 'Units', 'No equipment units are registered.'); ?>
-            <?php report_chart('Approved borrowers by programme', 'Latest clearance approved and account active (clearances joined with users).', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.'); ?>
+            <p>Physical units by service condition, laboratory and category, and students whose latest clearance is approved, by programme.</p></div></div>
+        <div class="row row-cols-1 row-cols-lg-2 g-3" data-fit-labels>
+            <div class="col d-grid"><?php report_chart('Units by service condition', 'Each physical unit is counted once (equipment table).', $serviceRows, 'Units', 'No equipment units are registered.', null, 'bar'); ?></div>
+            <div class="col d-grid"><?php report_chart('Approved borrowers by programme', 'Latest clearance approved and account active (clearances joined with users).', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.', null, 'bar'); ?></div>
+            <div class="col d-grid"><?php report_chart('Equipment units by laboratory', 'Units by home laboratory, without archived units (equipment joined with labs).', $labRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
+            <div class="col d-grid"><?php report_chart('Equipment units by category', 'Units by model category, without archived units (equipment joined with equipment models).', $categoryRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
         </div>
     </section>
 <?php elseif ($role === 'LAB_ADMIN'): ?>

@@ -1,5 +1,6 @@
 <?php
 // Equipment QR destination (FR106). Any signed-in role can look up an approved unit by its reference.
+require_once __DIR__ . '/module1_ui.php';
 $reference = strtoupper(input('reference', $_GET));
 $unit = null;
 if ($reference !== '') {
@@ -8,37 +9,39 @@ if ($reference !== '') {
         throw new HttpError('No approved equipment unit matches this reference.', 404);
     }
 }
-page_heading('Equipment details', 'Enter an equipment reference to see the unit, its location and whether it is available now.');
+module1_heading('Equipment details', 'Enter an equipment reference to see the unit, its location and whether it is available now.');
 ?>
-<form method="get" action="index.php" class="panel filters compact-filter">
+<form method="get" action="index.php" class="card card-body flex-grow-0 mb-3 d-print-none">
     <input type="hidden" name="page" value="asset">
-    <div><label for="reference">Equipment reference</label>
-        <input id="reference" name="reference" value="<?= e($reference) ?>" placeholder="e.g. EQ-DEMO-501" maxlength="64" required></div>
-    <button type="submit" class="button">Find unit</button>
+    <div class="row g-3 align-items-end">
+        <div class="col-sm-8 col-lg-6"><label class="form-label" for="reference">Equipment reference</label>
+            <input class="form-control" id="reference" name="reference" value="<?= e($reference) ?>" placeholder="e.g. EQ-DEMO-501" maxlength="64" required></div>
+        <div class="col-sm-4 col-lg-auto"><button type="submit" class="btn btn-primary w-100">Find unit</button></div>
+    </div>
 </form>
 <?php if ($unit): ?>
     <?php $available = unit_available_now($unit); ?>
-    <div class="detail-grid">
-        <section class="panel panel-padding">
-            <div class="panel-heading"><span class="tile-icon tile-blue"><?= icon('box', 22) ?></span>
-                <div><h2><?= e($unit['model_name']) ?></h2><p><?= e($unit['category']) ?> · <span class="ref"><?= e($unit['asset_tag']) ?></span></p></div></div>
-            <dl class="record-meta">
-                <div><dt>Specifications</dt><dd><?= e($unit['specifications']) ?></dd></div>
-                <div><dt>Manufacturer</dt><dd><?= e($unit['manufacturer'] ?: '—') ?></dd></div>
-                <div><dt>Owner</dt><dd><?= e($unit['owner']) ?></dd></div>
-                <div><dt>Location</dt><dd><?= e($unit['lab_name']) ?><small> · <?= e($unit['location']) ?></small></dd></div>
-                <div><dt>Service condition</dt><dd><?= badge($unit['service_status']) ?></dd></div>
-                <div><dt>Approval</dt><dd><?= badge($unit['approval_status']) ?></dd></div>
-                <div><dt>Current availability</dt><dd><?= badge($available ? 'AVAILABLE' : 'UNAVAILABLE', $available ? 'Available now' : 'Not available now') ?></dd></div>
-            </dl>
+    <div class="row g-3">
+        <section class="col-lg-7"><div class="card h-100"><div class="card-body p-md-4">
+            <div class="d-flex align-items-center gap-3 mb-3"><span class="tile-icon tile-blue"><?= icon('box', 22) ?></span>
+                <div><h2 class="card-title"><?= e($unit['model_name']) ?></h2><p class="card-text mb-0"><?= e($unit['category']) ?> · <span class="ref font-monospace"><?= e($unit['asset_tag']) ?></span></p></div></div>
+            <?php module1_details([
+                'Specifications' => e($unit['specifications']),
+                'Manufacturer' => e($unit['manufacturer'] ?: '—'),
+                'Owner' => e($unit['owner']),
+                'Location' => e($unit['lab_name']) . '<small class="d-block fw-normal text-body-secondary">' . e($unit['location']) . '</small>',
+                'Service condition' => badge($unit['service_status']),
+                'Approval' => badge($unit['approval_status']),
+                'Current availability' => badge($available ? 'AVAILABLE' : 'UNAVAILABLE', $available ? 'Available now' : 'Not available now'),
+            ]) ?>
             <?php if ($user['role'] === 'TECHNICAL_STAFF'): ?>
-                <a class="button button-secondary" href="<?= e(page_url('inventory', ['unit' => $unit['equipment_id']])) ?>">Open inventory record</a>
+                <a class="btn btn-outline-primary mt-3 d-print-none" href="<?= e(page_url('inventory', ['unit' => $unit['equipment_id']])) ?>">Open inventory record</a>
             <?php elseif ($user['role'] === 'STUDENT' && $available): ?>
-                <a class="button" href="<?= e(page_url('equipment', ['q' => $unit['asset_tag']])) ?>">Borrow this equipment</a>
+                <a class="btn btn-primary mt-3 d-print-none" href="<?= e(page_url('equipment', ['q' => $unit['asset_tag']])) ?>">Borrow this equipment</a>
             <?php endif ?>
-        </section>
-        <section class="panel panel-padding">
+        </div></div></section>
+        <section class="col-lg-5"><div class="card h-100"><div class="card-body p-md-4 d-flex align-items-center justify-content-center">
             <?php qr_code(page_url('asset', ['reference' => $unit['qr_reference']]), $unit['qr_reference'], 'Equipment QR tag'); ?>
-        </section>
+        </div></div></section>
     </div>
 <?php endif ?>

@@ -142,11 +142,11 @@ function empty_state(string $message): void
 function password_field(string $name, string $label, string $autocomplete, string $placeholder = ''): void
 {
     ?>
-    <label for="<?= e($name) ?>"><?= e($label) ?></label>
-    <div class="password-field">
-        <input type="password" id="<?= e($name) ?>" name="<?= e($name) ?>" autocomplete="<?= e($autocomplete) ?>"
+    <label class="form-label" for="<?= e($name) ?>"><?= e($label) ?></label>
+    <div class="password-field position-relative">
+        <input class="form-control" type="password" id="<?= e($name) ?>" name="<?= e($name) ?>" autocomplete="<?= e($autocomplete) ?>"
             placeholder="<?= e($placeholder) ?>" maxlength="72" required>
-        <button type="button" class="icon-button password-toggle" aria-label="Show password" aria-controls="<?= e($name) ?>">
+        <button type="button" class="icon-button password-toggle position-absolute" aria-label="Show password" aria-controls="<?= e($name) ?>">
             <span class="show-password"><?= icon('eye', 19) ?></span>
             <span class="hide-password" hidden><?= icon('eye-off', 19) ?></span>
         </button>

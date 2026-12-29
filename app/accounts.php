@@ -25,16 +25,28 @@ function account_password_hash(string $password, string $confirmation): string
     return password_hash($password, PASSWORD_DEFAULT);
 }
 
+// Checks the optional details used by My profile and User accounts.
+function profile_fields(): array
+{
+    $phone = field('phone', 'Phone number', 20, false);
+    if ($phone !== null && !preg_match('/^[+0-9().\s-]+$/D', $phone)) {
+        throw new FormError('Enter a phone number using digits and valid phone punctuation.');
+    }
+    return [$phone, field('programme', 'Academic programme', 100, false),
+        field('emergency_contact', 'Emergency contact', 150, false)];
+}
+
 function create_account(?array $actor): void
 {
     $details = account_fields();
     $hash = account_password_hash(password_input('password'), password_input('confirm_password'));
     $role = $actor ? choice('role', array_keys(ROLES)) : 'STUDENT';
     $status = $actor ? 'ACTIVE' : 'PENDING';
+    $profile = $actor ? profile_fields() : [null, null, null];
     try {
-        transaction(function () use ($actor, $details, $hash, $role, $status): void {
-            query('INSERT INTO users (university_id, full_name, email, password_hash, role, account_status, approved_at)
-                VALUES (?,?,?,?,?,?,?)', [...$details, $hash, $role, $status, $actor ? date('Y-m-d H:i:s') : null]);
+        transaction(function () use ($actor, $details, $hash, $role, $status, $profile): void {
+            query('INSERT INTO users (university_id, full_name, email, password_hash, role, account_status, approved_at, phone, programme, emergency_contact)
+                VALUES (?,?,?,?,?,?,?,?,?,?)', [...$details, $hash, $role, $status, $actor ? date('Y-m-d H:i:s') : null, ...$profile]);
             $id = (int) db()->lastInsertId();
             audit($actor ? (int) $actor['user_id'] : $id, 'users', $id, 'CREATE_ACCOUNT',
                 $actor ? 'Administrator created an active account.' : 'Student submitted a registration.');
@@ -51,13 +63,8 @@ function create_account(?array $actor): void
 
 function update_profile(array $user): void
 {
-    $phone = field('phone', 'Phone number', 20, false);
-    if ($phone !== null && !preg_match('/^[+0-9().\s-]+$/D', $phone)) {
-        throw new FormError('Enter a phone number using digits and valid phone punctuation.');
-    }
     query('UPDATE users SET phone = ?, programme = ?, emergency_contact = ? WHERE user_id = ?',
-        [$phone, field('programme', 'Academic programme', 100, false),
-            field('emergency_contact', 'Emergency contact', 150, false), $user['user_id']]);
+        [...profile_fields(), $user['user_id']]);
     set_flash('Your profile has been updated.');
     redirect('profile');
 }
@@ -70,14 +77,16 @@ function update_account(array $actor, int $id): void
     $details = account_fields();
     $role = choice('role', array_keys(ROLES));
     $status = choice('account_status', ['PENDING', 'ACTIVE', 'REJECTED', 'DEACTIVATED']);
+    $profile = profile_fields();
     try {
-        transaction(function () use ($actor, $id, $details, $role, $status): void {
+        transaction(function () use ($actor, $id, $details, $role, $status, $profile): void {
             $admins = query("SELECT user_id FROM users WHERE role = 'SYSTEM_ADMIN' AND account_status = 'ACTIVE'
                 ORDER BY user_id FOR UPDATE")->fetchAll(PDO::FETCH_COLUMN);
             if (!in_array((int) $actor['user_id'], array_map('intval', $admins), true)) {
                 throw new HttpError('Your System Administrator access changed. Sign in again to continue.', 403);
             }
-            $account = query('SELECT role, account_status, approved_at FROM users WHERE user_id = ? FOR UPDATE', [$id])->fetch();
+            $account = query('SELECT role, account_status, approved_at, phone, programme, emergency_contact
+                FROM users WHERE user_id = ? FOR UPDATE', [$id])->fetch();
             if (!$account) {
                 throw new HttpError('This account could not be found.', 404);
             }
@@ -85,10 +94,14 @@ function update_account(array $actor, int $id): void
             $approvedAt = $status === 'ACTIVE' && $account['account_status'] !== 'ACTIVE'
                 ? date('Y-m-d H:i:s') : $account['approved_at'];
             query('UPDATE users SET university_id = ?, full_name = ?, email = ?, role = ?,
-                account_status = ?, approved_at = ?, auth_version = auth_version + ? WHERE user_id = ?',
-                [...$details, $role, $status, $approvedAt, (int) $accessChanged, $id]);
+                account_status = ?, approved_at = ?, phone = ?, programme = ?, emergency_contact = ?,
+                auth_version = auth_version + ? WHERE user_id = ?',
+                [...$details, $role, $status, $approvedAt, ...$profile, (int) $accessChanged, $id]);
+            // Note that profile details changed, but never log the personal values.
+            $profileChanged = $profile !== [$account['phone'], $account['programme'], $account['emergency_contact']];
             audit((int) $actor['user_id'], 'users', $id, 'UPDATE_ACCOUNT',
-                sprintf('Role %s to %s. Status %s to %s.', $account['role'], $role, $account['account_status'], $status));
+                sprintf('Role %s to %s. Status %s to %s.', $account['role'], $role, $account['account_status'], $status)
+                . ($profileChanged ? ' Profile details changed.' : ''));
         });
     } catch (PDOException $error) {
         if (is_duplicate($error)) {
