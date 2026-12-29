@@ -1,6 +1,6 @@
 # MyFKLab
 
-MyFKLab is a local prototype for the UMPSA Faculty of Computing laboratory equipment and space reservation system. It uses PHP 8.2, PDO, and the MariaDB server included with XAMPP. The responsive portal uses an original campus illustration and a visual theme inspired by KALAM.
+MyFKLab is a local prototype for the UMPSA Faculty of Computing laboratory equipment and space reservation system. It uses PHP 8.2, PDO, and the MariaDB server included with XAMPP. The responsive portal uses photos of the UMPSA Pekan campus and a visual theme inspired by KALAM.
 
 ## Run locally with XAMPP
 
@@ -85,11 +85,4 @@ The public directory is the web entry point. The project-root redirect and Apach
 
 The portal takes its campus imagery and academic styling cues from the [UMPSA KALAM student guide](https://flexmc.umpsa.edu.my/index.php/internal-umpsa/resources/poster/36-students-guide-to-kalam/file).
 
-[Campus illustration](public/assets/campus.jpg) was created with the built-in ImageGen tool.
-
-<details>
-<summary>Image prompt</summary>
-
-> Photorealistic wide editorial website hero photograph for MyFKLab, a Malaysian university faculty laboratory portal. A fictional modern Faculty of Computing campus in tropical Malaysia, low contemporary university academic buildings faced in light sandstone and glass, shaded covered paths, landscaped palm trees and foliage, reflecting water in foreground, golden warm daylight. Three-quarter aerial viewpoint, buildings and warm light concentrated on the right half; naturally darker quiet foliage and shaded water on the left. Refined academic architectural photography with natural neutral colors, subtle warm highlights, exceptionally realistic, sharp, no people, no lettering, no signage, no logos, no overlays or graphic elements. Landscape image.
-
-</details>
+The dashboard banner ([faculty-banner.jpg](public/assets/faculty-banner.jpg)) is cropped from the aerial photo of the Faculty of Computing, [fk-aerialview.jpg](public/assets/fk-aerialview.jpg). The sign-in pages use a photo of the UMPSA Pekan campus entrance, [campus-entrance.jpg](public/assets/campus-entrance.jpg), enlarged and sharpened with Real-ESRGAN.

@@ -19,7 +19,7 @@ if ($page === 'login' && input('signed_out', $_GET) === '1' && $message === '') 
 }
 ?>
 <div class="row g-0 align-content-start align-content-md-stretch">
-    <section class="auth-image col-md-6 col-lg-7 d-flex flex-column justify-content-between text-white" aria-label="Campus illustration">
+    <section class="auth-image col-md-6 col-lg-7 d-flex flex-column justify-content-between text-white" aria-label="UMPSA Pekan campus">
         <div><span class="image-tag d-inline-flex align-items-center rounded-pill text-white"><?= icon('pin', 16) ?> Pekan, Pahang</span></div>
         <div class="auth-image-copy">
             <h2 class="fw-semibold">Your campus labs,<br>in one place.</h2>

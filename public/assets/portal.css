@@ -218,8 +218,8 @@ summary { cursor: pointer; }
 .guest { display: flex; flex-direction: column; background: var(--surface); }
 .guest-main { flex: 1; display: grid; width: 100%; }
 .auth-shell { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
-.auth-image { position: relative; min-height: 560px; display: flex; justify-content: space-between; flex-direction: column; isolation: isolate; color: #fff; padding: clamp(1.5rem, 4vw, 3.5rem); background: var(--petrol) url("fk-aerialview-1920.jpg") 59% center / cover no-repeat; }
-.auth-image::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(180deg, #0c2e3580 0%, #0c2e3500 30%, #0c2e3599 58%, #0a262cf5 100%); }
+.auth-image { position: relative; min-height: 560px; display: flex; justify-content: space-between; flex-direction: column; isolation: isolate; color: #fff; padding: clamp(1.5rem, 4vw, 3.5rem); background: var(--petrol) url("campus-entrance.jpg") center / cover no-repeat; }
+.auth-image::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(180deg, #0c2e3533 0%, #0c2e3500 22%, #0c2e3500 48%, #0c2e35b3 70%, #0a262cf2 100%); }
 .image-tag { display: inline-flex; align-items: center; gap: .45rem; width: fit-content; color: #fff; background: #0c2e35d9; padding: .4rem .75rem; border-radius: 99px; font-size: .84rem; font-weight: 500; }
 .auth-image-copy { max-width: 560px; }
 .auth-image h2 { font-size: clamp(2.1rem, 4.2vw, 3.5rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.06; }
@@ -285,12 +285,13 @@ summary { cursor: pointer; }
 
 .dashboard-kicker { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .45rem; margin-bottom: .9rem; font-weight: 600; }
 .dashboard-kicker time { display: flex; align-items: center; gap: .45rem; color: var(--muted); font-size: .92rem; font-weight: 400; }
-.dashboard-hero { display: flex; align-items: center; min-height: 208px; position: relative; isolation: isolate; overflow: hidden; border-radius: var(--radius); color: #fff; padding: 2rem clamp(1.4rem, 4vw, 2.75rem); background: var(--petrol) url("campus.jpg") right 54% / cover no-repeat; }
-.dashboard-hero::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, var(--petrol) 0%, #0c2e35f2 28%, #0c2e35bf 50%, #0c2e3540 78%, #0c2e3514 100%); }
-.hero-copy { max-width: 540px; }
+.dashboard-hero { display: flex; align-items: center; min-height: 260px; position: relative; isolation: isolate; overflow: hidden; border-radius: var(--radius); color: #fff; padding: 2rem clamp(1.4rem, 4vw, 2.75rem); background: var(--petrol); }
+/* The photo keeps its shape on the right and fades into the panel, so the text always sits on a plain colour. */
+.dashboard-hero::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 auto; width: calc(100% - min(46%, 400px)); background: linear-gradient(90deg, var(--petrol) 0%, #0c2e35b3 14%, #0c2e3533 32%, #0c2e3500 46%), url("faculty-banner.jpg") 70% center / cover no-repeat; }
+.hero-copy { max-width: 370px; }
 .hero-label { font-size: .9rem; font-weight: 500; margin-bottom: .5rem; color: var(--on-petrol); }
 .dashboard-hero h1 { font-size: clamp(1.9rem, 3.6vw, 2.7rem); }
-.dashboard-hero h1 + p { margin-top: .6rem; color: #e4eeee; max-width: 46ch; }
+.dashboard-hero h1 + p { margin-top: .6rem; color: #e4eeee; max-width: 36ch; }
 
 /* Readings share one panel, divided like an instrument display. */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
@@ -597,9 +598,9 @@ h2 > .borrow-step, label > .borrow-step { margin-right: .45rem; vertical-align: 
 
 @media (max-width: 760px) {
     .auth-shell { grid-template-columns: 1fr; align-content: start; }
-    .auth-image { min-height: 230px; padding: 1.1rem 1.25rem 1.35rem; background-position: 62% 57%; }
+    .auth-image { min-height: 330px; padding: 1.1rem 1.25rem 1.35rem; }
     .auth-image h2 { font-size: 1.85rem; }
-    .auth-image p { font-size: .95rem; margin-top: .5rem; }
+    .auth-image p { font-size: .95rem; margin-top: .4rem; }
     .auth-card { padding: 1.75rem 1.25rem 2.25rem; }
     .auth-card-inner { max-width: 460px; }
     .auth-logo { height: 92px; margin-bottom: 1rem; }
@@ -616,8 +617,8 @@ h2 > .borrow-step, label > .borrow-step { margin-right: .45rem; vertical-align: 
     .portal-main { padding: 1.25rem 1rem 0; }
     .page-heading > .button { width: 100%; }
     .section-block { margin-top: 1.9rem; }
-    .dashboard-hero { min-height: 180px; padding: 1.4rem; background-position: 57% center; }
-    .dashboard-hero::before { background: linear-gradient(90deg, #0c2e35f7, #0c2e35d1 65%, #0c2e35a6); }
+    .dashboard-hero { min-height: 0; padding: 180px 1.4rem 1.4rem; }
+    .dashboard-hero::before { inset: 0 0 auto; width: 100%; height: 190px; background-image: linear-gradient(0deg, var(--petrol) 0%, #0c2e3566 16%, #0c2e3500 38%), url("faculty-banner.jpg"); }
     .stat-card { padding: 1rem 1.1rem; }
     .stat-card strong { font-size: 1.7rem; }
     .activity-panel { padding-inline: 1.1rem; }
