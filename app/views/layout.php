@@ -44,8 +44,7 @@
         // Students browse the catalogue; technical staff work from the borrowing records (the desk).
         ...($user['role'] === 'TECHNICAL_STAFF'
             ? ['loans' => ['swap', 'Borrowing desk', ['loans', 'equipment']]]
-            : ['equipment' => ['swap', 'Equipment borrowing', ['equipment', 'loans']]]),
-        'borrowing-dashboard' => ['chart', 'Borrowing dashboard', ['borrowing-dashboard']],
+            : ['equipment' => ['swap', 'Equipment borrowing', ['equipment', 'loans', 'borrowing-dashboard']]]),
         'clearance' => ['shield', 'Borrowing clearance', ['clearance']],
         'penalties' => ['list', $user['role'] === 'LAB_ADMIN' ? 'Penalty reports' : 'Penalties', ['penalties']],
         'accounts' => ['users', 'User accounts', ['accounts']],
