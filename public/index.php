@@ -92,6 +92,9 @@ try {
         send_penalty_pdf($user, input('reference', $_GET), input('download', $_GET) === '1', $method === 'HEAD');
     }
 
+    if ($method !== 'POST' && in_array($page, ['dashboard', 'equipment', 'loans', 'borrowing-dashboard', 'inventory', 'asset'], true)) {
+        release_blocked_requests();
+    }
     if ($method === 'POST') {
         verify_csrf();
         try {

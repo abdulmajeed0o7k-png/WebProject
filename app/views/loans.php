@@ -123,7 +123,9 @@ module1_alerts($error, $message);
     $openItems = array_filter($items, fn (array $item): bool => $item['pickup_at'] && !$item['return_condition']);
     $unserviceable = $request['status'] === 'CONFIRMED'
         ? array_filter($items, fn (array $item): bool => $item['service_status'] !== 'SERVICEABLE' || $item['approval_status'] !== 'APPROVED') : [];
-    $history = $detail ? borrowing_history((int) $id) : [];
+    $history = $detail || $request['status'] === 'CANCELLED' ? borrowing_history((int) $id) : [];
+    $recordUrl = page_url('loans', ['reference' => $request['qr_reference']]);
+    $missed = $request['status'] === 'CONFIRMED' && $request['requested_start_at'] <= $now;
     $revision = $detail ? array_values(array_filter($history, fn (array $event): bool => $event['action'] === 'CHECKOUT' && str_contains($event['description'], 'revised from'))) : [];
     ?>
     <article class="card mb-3" aria-labelledby="record-<?= e($id) ?>">
@@ -152,7 +154,11 @@ module1_alerts($error, $message);
                         $request['status'] === 'CONFIRMED' ? 'Requested period' : 'Borrowing period' => e(date_label($request['requested_start_at']) . ' to ' . date_label($request['requested_end_at'])),
                         'Units' => e(count($items)),
                     ];
-                    if ($request['cancelled_at']) $facts['Cancelled'] = e(date_label($request['cancelled_at']));
+                    if ($request['cancelled_at']) {
+                        $cancellation = array_filter($history, fn (array $event): bool => $event['action'] === 'CANCEL_REQUEST');
+                        $facts['Cancelled'] = e(date_label($request['cancelled_at'])) . ($cancellation
+                            ? '<small class="d-block fw-normal text-body-secondary">' . e(end($cancellation)['description']) . '</small>' : '');
+                    }
                     module1_details($facts);
                     ?>
                     <?php if ($revision && !$staff): ?>
@@ -211,7 +217,7 @@ module1_alerts($error, $message);
             </div>
         <?php elseif ($staff && $request['status'] === 'CONFIRMED'): ?>
             <div class="card-footer py-3 d-grid gap-3 staff-actions">
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3" data-checkout data-once
+                <form method="post" action="<?= e($recordUrl) ?>" class="desk-form border rounded bg-white p-3" data-checkout data-once
                     data-confirm="Record that the student has collected these units? The return deadline cannot be changed afterwards."
                     data-confirm-title="Collect equipment" data-confirm-action="Collect">
                     <?php csrf_field() ?><input type="hidden" name="action" value="checkout">
@@ -257,7 +263,7 @@ module1_alerts($error, $message);
                 </form>
                 <details class="desk-form">
                     <summary class="btn btn-outline-primary"><?= icon('clock', 17) ?><span>Change the pickup time</span><?= icon('down', 17) ?></summary>
-                    <form method="post" action="<?= e(page_url('loans')) ?>" class="card card-body mt-3" data-once>
+                    <form method="post" action="<?= e($recordUrl) ?>" class="card card-body mt-3" data-once>
                         <?php csrf_field() ?><input type="hidden" name="action" value="update_request">
                         <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
                         <div class="row g-3 align-items-end">
@@ -268,10 +274,20 @@ module1_alerts($error, $message);
                         <p class="form-text">The purpose stays the student's own. Corrections are recorded in the record's history.</p>
                     </form>
                 </details>
+                <?php if ($missed): ?>
+                    <form method="post" action="<?= e($recordUrl) ?>" class="desk-form border rounded bg-white p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" data-once
+                        data-confirm="Cancel this request because the student did not collect the equipment? The units are released for other students and the record is kept."
+                        data-confirm-title="Cancel borrowing request" data-confirm-action="Cancel request" data-confirm-back="Keep request" data-confirm-danger>
+                        <?php csrf_field() ?><input type="hidden" name="action" value="cancel_missed">
+                        <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
+                        <span class="text-body-secondary small">The pickup time has passed. If the student did not come, cancel the request to free the equipment.</span>
+                        <button type="submit" class="btn btn-outline-danger">Cancel request</button>
+                    </form>
+                <?php endif ?>
             </div>
         <?php elseif ($staff && $request['status'] === 'ACTIVE' && $openItems): ?>
             <div class="card-footer py-3 d-grid gap-3 staff-actions">
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3" data-inspection data-once
+                <form method="post" action="<?= e($recordUrl) ?>" class="desk-form border rounded bg-white p-3" data-inspection data-once
                     data-confirm="Save the inspection for the selected items? Damaged or missing items are taken out of service and sent to penalty review."
                     data-confirm-title="Save return inspection" data-confirm-action="Save inspection">
                     <?php csrf_field() ?><input type="hidden" name="action" value="inspect_returns">

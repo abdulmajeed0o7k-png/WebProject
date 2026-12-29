@@ -506,16 +506,17 @@ check('D03', 'FR404', 'Borrowing and booking are blocked at 50 points, including
     $booking = try_book($threshold, 702, future_slot(6));
     status_is($booking, 422, 'Room booking at 50 points');
     expect(page_error($booking) === 'A laboratory restriction prevents this reservation.', 'Unexpected message: ' . page_error($booking));
-    // A request made before the restriction cannot be collected afterwards.
+    // A request made before the restriction is cancelled, so it no longer holds the equipment and cannot be collected.
     $pdo->exec("INSERT INTO borrowings (borrowing_id, student_id, requested_start_at, requested_end_at, purpose, qr_reference)
         VALUES (9410, 941, NOW() - INTERVAL 1 HOUR, NOW() + INTERVAL 1 DAY, 'QA made before restriction', 'BR-QA4-9410')");
     $pdo->exec("INSERT INTO borrowing_items (borrowing_item_id, borrowing_id, equipment_id) VALUES (94100, 9410, 972)");
-    $staff->get('loans', ['reference' => 'BR-QA4-9410']);
+    $record = $staff->get('loans', ['reference' => 'BR-QA4-9410'])['body'];
+    expect(value($pdo, 'SELECT status FROM borrowings WHERE borrowing_id = 9410') === 'CANCELLED' && str_contains($record, 'the student has a borrowing restriction'), 'The request was not cancelled');
     $checkout = $staff->post('loans', ['action' => 'checkout', 'reference' => 'BR-QA4-9410', 'expected_return' => date('Y-m-d\TH:i', strtotime((string) value($pdo, 'SELECT requested_end_at FROM borrowings WHERE borrowing_id = 9410'))),
         'identity_checked' => '1', 'verified_items' => ['94100']]);
     status_is($checkout, 422, 'Checkout at 50 points');
-    expect(str_contains(page_error($checkout), 'penalty restriction'), 'Unexpected message: ' . page_error($checkout));
-    return 'borrowing request, room booking and desk checkout refused';
+    expect(str_contains(page_error($checkout), 'Only a confirmed, uncollected request'), 'Unexpected message: ' . page_error($checkout));
+    return 'borrowing request and room booking refused; the earlier request is cancelled';
 });
 check('D04', 'FR404', 'Exactly 80 points keeps the suspension and asks for faculty review', function () use ($step): string {
     $trail = [$step('DAMAGE_LOSS', ['BORROWING_AND_BOOKING'], 'damage 1')];

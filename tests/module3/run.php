@@ -492,8 +492,10 @@ check('F16', 'FR303', 'Checkout requires identity and per-unit verification', fu
     expect(borrowing($pdo, $multi)['status'] === 'CONFIRMED', 'Status changed');
     return 'refused: ' . page_error($partial);
 });
-check('F17', 'FR303', 'A revised deadline needs the student\'s agreement and is shown to them', function () use ($staff, $one, $pdo, &$multi): string {
-    // Two hours later than requested: still before QA9002's request for one of these units the next morning (F07).
+check('F17', 'FR303', 'A revised deadline needs the student\'s agreement and is shown to them', function () use ($staff, $one, $two, $pdo, &$multi): string {
+    // Two hours later than requested: still before QA9002's request for one of these units the next morning. The one
+    // from F07 was cancelled by the restriction in F10, so it is made again.
+    status_is(request($two, [951], slot(4)), 303, 'Another student, the next day');
     $revised = date('Y-m-d\TH:i', strtotime(borrowing($pdo, $multi)['requested_end_at'] . ' +2 hours'));
     $clash = date('Y-m-d\TH:i', strtotime(borrowing($pdo, $multi)['requested_end_at'] . ' +1 day'));
     $refused = checkout($staff, $pdo, $multi, ['expected_return' => $clash, 'deadline_agreed' => '1']);
@@ -530,10 +532,12 @@ check('F19', 'FR303', 'Checkout re-checks the unit and the student at the desk',
     $pdo->exec("UPDATE equipment SET service_status = 'SERVICEABLE' WHERE equipment_id = 957");
     $pdo->exec("INSERT INTO restrictions (user_id, restriction_type, start_date, status, reason) VALUES (902, 'ALL_LAB', CURDATE(), 'ACTIVE', 'QA restriction 2')");
     $blocked = checkout($staff, $pdo, $reference);
-    $pdo->exec("UPDATE restrictions SET status = 'LIFTED' WHERE reason = 'QA restriction 2'");
     status_is($blocked, 422, 'Checkout while restricted');
-    status_is(checkout($staff, $pdo, $reference), 303, 'Checkout after the restriction is lifted');
-    return 'maintenance and restriction block checkout; allowed once cleared';
+    $page = $staff->get('loans', ['reference' => $reference])['body'];
+    $pdo->exec("UPDATE restrictions SET status = 'LIFTED' WHERE reason = 'QA restriction 2'");
+    expect(borrowing($pdo, $reference)['status'] === 'CANCELLED' && str_contains($page, 'the student has a borrowing restriction'), 'The request still holds the unit');
+    status_is(checkout($staff, $pdo, reference_from(request($two, [957], slot(14)))), 303, 'Checkout of a new request after the restriction is lifted');
+    return 'maintenance and restriction block checkout; the restricted request is cancelled; a new one is allowed once cleared';
 });
 
 // FR304 and FR305: returns and violations --------------------------------------------------------------------------
@@ -678,6 +682,20 @@ check('F30', 'FR307', 'Staff desk reports and overdue follow-up list', function 
     $overdue = $staff->get('loans', ['status' => 'OVERDUE'])['body'];
     expect(str_contains($overdue, $reference) && str_contains($overdue, '1 request match'), 'Overdue filter does not list exactly this record');
     return "$reference listed as overdue by 1 d 2 h";
+});
+check('F31', 'FR306', 'Staff cancel a request that nobody collected, only after its pickup time', function () use ($staff, $one, $two, $pdo): string {
+    $missed = reference_from(request($one, [961], slot(21)));
+    $cancel = ['action' => 'cancel_missed', 'reference' => $missed];
+    status_is($staff->post('loans', $cancel), 422, 'Cancel before the pickup time');
+    $pdo->prepare('UPDATE borrowings SET requested_start_at = NOW() - INTERVAL 2 DAY WHERE qr_reference = ?')->execute([$missed]);
+    $next = reference_from(request($two, [961], slot(30)));
+    $held = checkout($staff, $pdo, $next);
+    status_is($held, 422, 'Checkout of a unit held by an uncollected request');
+    expect(str_contains(page_error($held), "is held by request $missed, which was not collected"), 'Unexpected message: ' . page_error($held));
+    status_is($staff->post('loans', $cancel), 303, 'Cancel after the pickup time');
+    expect(borrowing($pdo, $missed)['status'] === 'CANCELLED', 'Not cancelled');
+    status_is(checkout($staff, $pdo, $next), 303, 'Checkout once the unit is free');
+    return 'refused before pickup time; afterwards the unit is free for the next student';
 });
 
 // Output -------------------------------------------------------------------------------------------------------------

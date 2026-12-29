@@ -215,11 +215,15 @@ function unit_history(int $unitId, bool $showNames): array
         i.pickup_at, i.expected_return_at, i.returned_at, i.return_condition, s.full_name AS student,
         (SELECT u.full_name FROM audit_logs a JOIN users u ON u.user_id = a.user_id WHERE a.table_name = 'borrowings'
             AND a.record_id = b.borrowing_id AND a.action = 'CHECKOUT' ORDER BY a.audit_id DESC LIMIT 1) AS checkout_staff,
-        r.created_at AS inspected_at, ru.full_name AS return_staff
+        r.created_at AS inspected_at, ru.full_name AS return_staff, k.audit_id AS cancel_audit, ku.user_id AS cancelled_by,
+        ku.full_name AS cancel_staff, b.student_id
         FROM borrowing_items i JOIN borrowings b USING (borrowing_id) JOIN users s ON s.user_id = b.student_id
         LEFT JOIN audit_logs r ON r.audit_id = (SELECT MAX(x.audit_id) FROM audit_logs x WHERE x.table_name = 'borrowing_items'
             AND x.record_id = i.borrowing_item_id AND x.action = 'RETURN_INSPECTION')
-        LEFT JOIN users ru ON ru.user_id = r.user_id WHERE i.equipment_id = ?", [$unitId])->fetchAll();
+        LEFT JOIN users ru ON ru.user_id = r.user_id
+        LEFT JOIN audit_logs k ON k.audit_id = (SELECT MAX(x.audit_id) FROM audit_logs x WHERE x.table_name = 'borrowings'
+            AND x.record_id = b.borrowing_id AND x.action = 'CANCEL_REQUEST')
+        LEFT JOIN users ku ON ku.user_id = k.user_id WHERE i.equipment_id = ?", [$unitId])->fetchAll();
     foreach ($loans as $loan) {
         $student = $showNames ? $loan['student'] : 'Student';
         $reference = $loan['qr_reference'];
@@ -231,7 +235,8 @@ function unit_history(int $unitId, bool $showNames): array
         // Demo requests are created when the data is loaded, so a request is never shown after its own collection.
         $add(min($loan['created_at'], $loan['pickup_at'] ?? $loan['created_at']), $student, 'BORROWING_REQUEST', sprintf('Requested in %s for %s to %s.', $reference,
             date_label($loan['requested_start_at']), date_label($loan['requested_end_at'])));
-        $add($loan['cancelled_at'], $student, 'REQUEST_CANCELLED', 'Cancelled ' . $reference . ' before collection.');
+        $canceller = !$loan['cancel_audit'] || (int) $loan['cancelled_by'] === (int) $loan['student_id'] ? $student : ($loan['cancel_staff'] ?? 'System');
+        $add($loan['cancelled_at'], $canceller, 'REQUEST_CANCELLED', 'Cancelled ' . $reference . ' before collection.');
         $add($loan['pickup_at'], $loan['checkout_staff'] ?? 'Lab Technical Staff', 'COLLECTED', sprintf('Given to %s in %s. Due back %s.',
             $showNames ? $student : 'a student', $reference, date_label($loan['expected_return_at'])));
         if ($loan['return_condition'] === 'MISSING') {

@@ -195,6 +195,50 @@ function create_borrowing(array $user): void
     redirect('loans', ['reference' => $reference]);
 }
 
+// An uncollected request must not hold equipment when its student can no longer collect it. The student account must be
+// active, with approved clearance and no borrowing restriction in the period. Equipment already collected is not touched.
+function release_blocked_requests(): void
+{
+    $requests = query("SELECT b.borrowing_id, b.student_id, b.requested_start_at, b.requested_end_at, u.account_status,
+        (SELECT c.status FROM borrowing_clearances c WHERE c.student_id = b.student_id ORDER BY c.clearance_id DESC LIMIT 1) AS clearance
+        FROM borrowings b JOIN users u ON u.user_id = b.student_id WHERE b.status = 'CONFIRMED' AND b.requested_end_at > NOW()")->fetchAll();
+    foreach ($requests as $request) {
+        $period = [max(date('Y-m-d H:i:s'), $request['requested_start_at']), $request['requested_end_at']];
+        $reason = match (true) {
+            $request['account_status'] !== 'ACTIVE' => 'the student account is not active',
+            $request['clearance'] !== 'APPROVED' => 'the student no longer has approved borrowing clearance',
+            has_restriction((int) $request['student_id'], 'borrowing', $period) => 'the student has a borrowing restriction',
+            default => '',
+        };
+        if ($reason !== '') {
+            transaction(fn () => cancel_uncollected(null, (int) $request['borrowing_id'], "Cancelled automatically because $reason."));
+        }
+    }
+}
+
+// Cancellation is the logical delete: the record and its items stay as history and free the units.
+function cancel_uncollected(?int $actor, int $borrowingId, string $reason): bool
+{
+    $cancelled = query("UPDATE borrowings SET status = 'CANCELLED', cancelled_at = NOW() WHERE borrowing_id = ? AND status = 'CONFIRMED'",
+        [$borrowingId])->rowCount() === 1;
+    if ($cancelled) {
+        audit($actor, 'borrowings', $borrowingId, 'CANCEL_REQUEST', $reason);
+    }
+    return $cancelled;
+}
+
+// Staff free the units of a student who did not come. Before the pickup time, only the student can cancel.
+function cancel_missed_request(array $staff, array $borrowing): array
+{
+    if ($borrowing['requested_start_at'] > date('Y-m-d H:i:s')) {
+        throw new FormError('This request can be cancelled at the desk only after its pickup time has passed.');
+    }
+    if (!cancel_uncollected((int) $staff['user_id'], (int) $borrowing['borrowing_id'], 'Cancelled by Lab Technical Staff because the equipment was not collected.')) {
+        throw new FormError('Only an uncollected request can be cancelled.');
+    }
+    return ['Request cancelled. Its units are free for other students.', []];
+}
+
 function cancel_borrowing(array $user): void
 {
     $borrowingId = (int) input('borrowing_id');
@@ -206,10 +250,7 @@ function cancel_borrowing(array $user): void
         if (!$borrowing) {
             throw new FormError('Only your uncollected requests can be cancelled.');
         }
-        // Cancellation is the logical delete: the record and its items stay as history and free the units.
-        query("UPDATE borrowings SET status = 'CANCELLED', cancelled_at = NOW() WHERE borrowing_id = ? AND status = 'CONFIRMED'",
-            [$borrowingId]);
-        audit((int) $user['user_id'], 'borrowings', $borrowingId, 'CANCEL_REQUEST', 'Cancelled the request before pickup.');
+        cancel_uncollected((int) $user['user_id'], $borrowingId, 'Cancelled the request before pickup.');
     });
     set_flash('Borrowing request cancelled. The units are free for other students.');
     redirect('loans');
@@ -265,7 +306,7 @@ function delete_cancelled_borrowing(array $user): void
 function manage_borrowing_record(array $staff): void
 {
     require_role($staff, ['TECHNICAL_STAFF']);
-    $action = choice('action', ['update_request', 'checkout', 'inspect_return', 'inspect_returns']);
+    $action = choice('action', ['update_request', 'cancel_missed', 'checkout', 'inspect_return', 'inspect_returns']);
     $reference = field('reference', 'Borrowing reference', 64);
 
     [$message, $target] = transaction(function () use ($staff, $action, $reference): array {
@@ -276,6 +317,7 @@ function manage_borrowing_record(array $staff): void
         }
         return match ($action) {
             'update_request' => correct_borrowing_request($staff, $borrowing),
+            'cancel_missed' => cancel_missed_request($staff, $borrowing),
             'checkout' => checkout_borrowing($staff, $borrowing),
             'inspect_returns' => inspect_borrowing_items($staff, $borrowing),
             default => inspect_borrowing_item($staff, $borrowing),
@@ -388,13 +430,15 @@ function checkout_borrowing(array $staff, array $borrowing): array
         }
         // Same overlap rule as a request: the unit must stay free from now until the expected return.
         if (!equipment_available_except((int) $item['equipment_id'], $custody, (int) $borrowing['borrowing_id'])) {
-            $next = query("SELECT b.requested_start_at FROM borrowing_items i JOIN borrowings b USING (borrowing_id)
+            $next = query("SELECT b.qr_reference, b.requested_start_at FROM borrowing_items i JOIN borrowings b USING (borrowing_id)
                 WHERE i.equipment_id = ? AND b.borrowing_id <> ? AND b.status = 'CONFIRMED' AND b.requested_end_at > ?
                 AND b.requested_start_at < ? ORDER BY b.requested_start_at LIMIT 1",
-                [$item['equipment_id'], $borrowing['borrowing_id'], $custody[0], $custody[1]])->fetchColumn();
-            throw new FormError($item['asset_tag'] . ($next
-                ? ' is reserved by another request from ' . date_label($next) . '. Choose an expected return time before then.'
-                : ' is still on loan under another borrowing record.'));
+                [$item['equipment_id'], $borrowing['borrowing_id'], $custody[0], $custody[1]])->fetch();
+            throw new FormError($item['asset_tag'] . match (true) {
+                !$next => ' is still on loan under another borrowing record.',
+                $next['requested_start_at'] <= $custody[0] => ' is held by request ' . $next['qr_reference'] . ', which was not collected. Open that request and cancel it first.',
+                default => ' is reserved by request ' . $next['qr_reference'] . ' from ' . date_label($next['requested_start_at']) . '. Choose an expected return time before then.',
+            });
         }
     }
     query('UPDATE borrowing_items SET pickup_at = NOW(), expected_return_at = ? WHERE borrowing_id = ? AND pickup_at IS NULL',
