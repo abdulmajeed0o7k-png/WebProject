@@ -111,7 +111,7 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
                 <?php endif ?>
             </div></div></section>
         </div>
-        <?php module1_history('Record history', record_history('equipment', $unitId), $noHistory) ?>
+        <?php module1_history('Record history', unit_history($unitId, $manage), 'Nothing has been recorded for this unit yet.') ?>
     <?php endif ?>
 <?php elseif ($view === 'new-unit' && $manage): ?>
     <?php
