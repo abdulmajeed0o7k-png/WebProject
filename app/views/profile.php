@@ -22,5 +22,16 @@ module1_alerts($error, $message);
                 <input class="form-control" id="emergency_contact" name="emergency_contact" maxlength="150" value="<?= e($_POST['emergency_contact'] ?? $user['emergency_contact']) ?>"></div>
             <div><button type="submit" class="btn btn-primary">Save profile</button></div>
         </form>
+    </div></div>
+    <div class="card mt-3"><div class="card-body p-md-4">
+        <h2 class="card-title mb-1">Change password</h2>
+        <p class="card-text mb-3">Changing it signs you out on your other devices.</p>
+        <form method="post" action="<?= e(page_url('profile')) ?>" class="d-grid gap-3">
+            <?php csrf_field() ?><input type="hidden" name="action" value="change_password">
+            <div><?php password_field('current_password', 'Current password', 'current-password') ?></div>
+            <div><?php password_field('password', 'New password', 'new-password', 'At least 8 characters') ?></div>
+            <div><?php password_field('confirm_password', 'Confirm new password', 'new-password') ?></div>
+            <div><button type="submit" class="btn btn-primary">Change password</button></div>
+        </form>
     </div></div></section>
 </div>

@@ -7,6 +7,7 @@ require $app . '/database.php';
 require $app . '/http.php';
 require $app . '/auth.php';
 require $app . '/accounts.php';
+require $app . '/passwords.php';
 require $app . '/modules/resources.php';
 require $app . '/modules/reservations.php';
 require $app . '/modules/borrowing.php';
@@ -27,6 +28,8 @@ $allRoles = array_keys(ROLES);
 $routes = [
     'login' => ['Sign in', 'auth', []],
     'register' => ['Create a student account', 'auth', []],
+    'forgot-password' => ['Forgot password', 'auth', []],
+    'reset-password' => ['Choose a new password', 'auth', []],
     'dashboard' => ['Dashboard', 'dashboard', $allRoles],
     'profile' => ['My profile', 'profile', $allRoles],
     'accounts' => ['User accounts', 'accounts', ['SYSTEM_ADMIN']],
@@ -51,7 +54,7 @@ $message = '';
 $method = $_SERVER['REQUEST_METHOD'];
 try {
     $user = signed_in_user();
-    if (!$user && !in_array($page, ['login', 'register'], true)) {
+    if (!$user && !in_array($page, ['login', 'register', 'forgot-password', 'reset-password'], true)) {
         if ($method === 'GET') {
             $reference = input('reference', $_GET);
             unset($_SESSION['qr_destination']);
@@ -65,8 +68,11 @@ try {
         }
         redirect('login');
     }
-    if ($user && in_array($page, ['login', 'register'], true)) {
+    if ($user && in_array($page, ['login', 'register', 'forgot-password'], true)) {
         redirect('dashboard');
+    }
+    if ($page === 'reset-password') {
+        $user = null; // A reset link always opens as a sign-in page, even in a browser that is signed in.
     }
     if (!isset($routes[$page])) {
         throw new HttpError('This page could not be found.', 404);
@@ -92,11 +98,14 @@ try {
             match ($page) {
                 'login' => login(),
                 'register' => create_account(null),
+                'forgot-password' => request_password_reset(),
+                'reset-password' => reset_password(),
                 'logout' => logout(),
-                'profile' => update_profile($user),
+                'profile' => input('action') === 'change_password' ? change_password($user) : update_profile($user),
                 'accounts' => match (input('action')) {
                     'create' => create_account($user),
                     'delete' => delete_account($user, (int) input('id', $_GET)),
+                    'reset_link' => create_reset_link($user, (int) input('id', $_GET)),
                     default => update_account($user, (int) input('id', $_GET)),
                 },
                 'spaces' => (function () use ($user): void {

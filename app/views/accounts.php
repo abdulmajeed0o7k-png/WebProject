@@ -64,6 +64,29 @@ module1_alerts($error, $message);
             </form>
         <?php endif ?>
     </div></section>
+    <?php if ($account && $account['account_status'] === 'ACTIVE' && (int) $account['user_id'] !== (int) $user['user_id']): ?>
+        <?php
+        $resetLink = ($_SESSION['reset_link']['id'] ?? 0) === $accountId ? $_SESSION['reset_link']['url'] : '';
+        unset($_SESSION['reset_link']); // The link is shown only once.
+        ?>
+        <section class="card mt-3" id="password-reset" aria-labelledby="password-heading"><div class="card-body p-md-4">
+            <h2 class="card-title mb-2" id="password-heading">Password reset</h2>
+            <?php if ($resetLink !== ''): ?>
+                <label class="form-label" for="reset-link">Reset link for <?= e($account['full_name']) ?></label>
+                <div class="input-group"><input class="form-control font-monospace" id="reset-link" readonly value="<?= e($resetLink) ?>">
+                    <button type="button" class="btn btn-primary" data-copy="reset-link">Copy link</button></div>
+                <p class="form-text">Give it only to this person. It works once, for <?= e(RESET_LINK_MINUTES) ?> minutes, and is not shown again.</p>
+                <a class="btn btn-outline-primary mt-2" href="<?= e('mailto:' . $account['email'] . '?subject=' . rawurlencode('MyFKLab password reset') . '&body=' . rawurlencode("Open this link within " . RESET_LINK_MINUTES . " minutes to choose a new password:\n\n" . $resetLink)) ?>">Open in my email app</a>
+            <?php else: ?>
+                <?php if (in_array($accountId, password_requests(), true)): ?><div class="alert alert-warning mb-3" role="status"><?= icon('lock', 18) ?><span>This person asked for a password reset.</span></div><?php endif ?>
+                <p class="card-text mb-3">Confirm who the person is first. Then create a link that lets them choose a new password. You never see their password.</p>
+                <form method="post" action="<?= e(page_url('accounts', ['id' => $accountId])) ?>">
+                    <?php csrf_field() ?><input type="hidden" name="action" value="reset_link">
+                    <button type="submit" class="btn btn-outline-primary">Create reset link</button>
+                </form>
+            <?php endif ?>
+        </div></section>
+    <?php endif ?>
     <?php if ($account && (int) $account['user_id'] !== (int) $user['user_id']): ?>
         <?php $dependencies = account_dependencies((int) $account['user_id']); ?>
         <section class="card border-danger-subtle mt-3" aria-labelledby="delete-account-heading"><div class="card-body p-md-4">
@@ -120,7 +143,14 @@ module1_alerts($error, $message);
         $tabs[$tabLink($item)] = $name;
     }
     module1_tabs($tabs, $tabLink($status), 'Filter accounts');
+    $waiting = password_requests();
     ?>
+    <?php if ($waiting): ?>
+        <div class="alert alert-warning" role="status"><?= icon('lock', 18) ?><div><strong>Password reset requests</strong>
+            <ul class="mb-0 ps-3"><?php foreach (query('SELECT user_id, full_name, university_id FROM users WHERE user_id IN (' . implode(',', $waiting) . ') ORDER BY full_name')->fetchAll() as $row): ?>
+                <li><a class="alert-link" href="<?= e(page_url('accounts', ['id' => $row['user_id']]) . '#password-reset') ?>"><?= e($row['full_name'] . ' (' . $row['university_id'] . ')') ?></a></li>
+            <?php endforeach ?></ul></div></div>
+    <?php endif ?>
     <form method="get" action="index.php" class="card card-body flex-grow-0 mb-3 d-print-none" role="search" aria-label="Search accounts">
         <input type="hidden" name="page" value="accounts">
         <?php if ($status !== ''): ?><input type="hidden" name="status" value="<?= e($status) ?>"><?php endif ?>

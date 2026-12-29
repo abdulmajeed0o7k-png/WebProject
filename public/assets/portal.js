@@ -9,6 +9,20 @@ document.querySelectorAll('.password-toggle').forEach((button) => {
     });
 });
 
+// Copies the text of a field, for example a password reset link.
+document.querySelectorAll('[data-copy]').forEach((button) => {
+    button.addEventListener('click', async () => {
+        const field = document.getElementById(button.dataset.copy);
+        field.select();
+        try {
+            await navigator.clipboard.writeText(field.value);
+            button.textContent = 'Copied';
+        } catch {
+            button.textContent = 'Press Ctrl+C';
+        }
+    });
+});
+
 const menuButton = document.querySelector('.menu-toggle');
 if (menuButton) {
     menuButton.addEventListener('click', () => {
@@ -203,7 +217,7 @@ if (catalogueForm && results) {
                 field.value = purpose;
             }
             updateSelection(dropped ? `${dropped} selected ${dropped === 1 ? 'unit is' : 'units are'} not available for these dates and ${dropped === 1 ? 'was' : 'were'} removed from your selection.` : '');
-            status.textContent = results.querySelector('.catalogue-header p, .notice-error')?.textContent.trim() ?? '';
+            status.textContent = results.querySelector('.catalogue-header p, .alert-danger')?.textContent.trim() ?? '';
         } catch (error) {
             if (error.name !== 'AbortError') {
                 catalogueForm.submit();
