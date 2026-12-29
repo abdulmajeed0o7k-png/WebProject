@@ -75,8 +75,70 @@ function incident_rows(array $search): array
         $params[] = $search['type'];
     }
     $where = $filters ? 'WHERE ' . implode(' AND ', $filters) : '';
-    return query("SELECT v.*, u.full_name, u.university_id FROM violations v JOIN users u USING (user_id)
+    return query("SELECT v.*, u.full_name, u.university_id,
+        (SELECT a.description FROM audit_logs a WHERE a.table_name = 'violations' AND a.record_id = v.violation_id
+            AND a.action = 'DISMISS_INCIDENT' ORDER BY a.audit_id DESC LIMIT 1) AS dismiss_reason
+        FROM violations v JOIN users u USING (user_id)
         $where ORDER BY v.occurred_at DESC, v.violation_id DESC", $params)->fetchAll();
+}
+
+// One incident for its summary page, with the borrowed unit when a return inspection created it.
+function incident_record(int $violationId): array|false
+{
+    return query('SELECT v.*, u.full_name, u.university_id, u.programme, i.return_condition, i.inspection_note, i.expected_return_at,
+        i.returned_at, e.asset_tag, m.model_name, b.qr_reference AS borrowing_reference
+        FROM violations v JOIN users u USING (user_id)
+        LEFT JOIN borrowing_items i ON i.borrowing_item_id = v.borrowing_item_id
+        LEFT JOIN borrowings b ON b.borrowing_id = i.borrowing_id
+        LEFT JOIN equipment e ON e.equipment_id = i.equipment_id
+        LEFT JOIN equipment_models m ON m.model_id = e.model_id
+        WHERE v.violation_id = ?', [$violationId])->fetch();
+}
+
+// Every penalty issued for one incident, newest first. An incident has more than one when a penalty was voided and replaced.
+function incident_penalties(int $violationId): array
+{
+    return query('SELECT p.*, u.full_name AS issued_by_name FROM penalties p LEFT JOIN users u ON u.user_id = p.issued_by
+        WHERE p.violation_id = ? ORDER BY p.penalty_id DESC', [$violationId])->fetchAll();
+}
+
+// The steps of one incident, oldest first, from the audit log. Older records without a log entry use the dates of the penalty.
+function incident_history(array $incident, array $penalties): array
+{
+    $names = ['CREATE_INCIDENT' => 'INCIDENT_RECORDED', 'UPDATE_INCIDENT' => 'DETAILS_EDITED', 'DISMISS_INCIDENT' => 'INCIDENT_DISMISSED',
+        'ISSUE_PENALTY' => 'PENALTY_ISSUED', 'RECORD_PAYMENT' => 'PAYMENT_RECORDED', 'VOID_PENALTY' => 'PENALTY_VOIDED'];
+    $events = [];
+    $add = function (string $action, string $when, ?string $by, string $description) use (&$events): void {
+        $events[] = ['action' => $action, 'created_at' => $when, 'full_name' => $by, 'description' => $description];
+    };
+    if ($incident['borrowing_item_id'] !== null) {
+        $add('INCIDENT_RECORDED', $incident['occurred_at'], null, 'Created automatically from the return inspection.');
+    }
+    $log = fn (string $table, int $id): array => query('SELECT a.action, a.description, a.created_at, u.full_name FROM audit_logs a
+        LEFT JOIN users u ON u.user_id = a.user_id WHERE a.table_name = ? AND a.record_id = ? ORDER BY a.audit_id', [$table, $id])->fetchAll();
+    foreach ($log('violations', (int) $incident['violation_id']) as $event) {
+        $add($names[$event['action']] ?? $event['action'], $event['created_at'], $event['full_name'], $event['description']);
+    }
+    foreach (array_reverse($penalties) as $penalty) {
+        $logged = $log('penalties', (int) $penalty['penalty_id']);
+        $known = array_column($logged, 'action');
+        foreach ($logged as $event) {
+            $add($names[$event['action']] ?? $event['action'], $event['created_at'], $event['full_name'],
+                $event['action'] === 'VOID_PENALTY' ? $penalty['qr_reference'] . ': ' . $event['description'] : $event['description']);
+        }
+        if (!in_array('ISSUE_PENALTY', $known, true)) {
+            $add('PENALTY_ISSUED', $penalty['issued_at'], $penalty['issued_by_name'], 'Issued ' . money($penalty['fine_amount'])
+                . ' penalty with ' . $penalty['demerit_points'] . ' demerit points.');
+        }
+        if ($penalty['paid_at'] && !in_array('RECORD_PAYMENT', $known, true)) {
+            $add('PAYMENT_RECORDED', $penalty['paid_at'], null, 'Payment ' . $penalty['payment_receipt'] . '.');
+        }
+        if ($penalty['voided_at'] && !in_array('VOID_PENALTY', $known, true)) {
+            $add('PENALTY_VOIDED', $penalty['voided_at'], null, $penalty['qr_reference'] . ': ' . $penalty['void_reason']);
+        }
+    }
+    usort($events, fn (array $a, array $b): int => $a['created_at'] <=> $b['created_at']);
+    return $events;
 }
 
 // Overdue: the fine is unpaid after its due date. A penalty of RM 0 is never overdue.

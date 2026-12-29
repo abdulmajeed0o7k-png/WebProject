@@ -391,7 +391,10 @@ check('C05', 'FR401', 'A dismissed incident is kept and cannot be penalised', fu
     expect(value($pdo, 'SELECT status FROM violations WHERE violation_id = ?', [$id]) === 'DISMISSED', 'Not dismissed');
     status_is(issue($staff, $id), 422, 'Issue on a dismissed incident');
     expect(!penalty_for($pdo, $id), 'A penalty was issued');
-    return 'DISMISSED, kept, reason audited; issue refused';
+    $summary = $staff->get('penalties', ['incident' => (string) $id])['body'];
+    expect(str_contains($summary, 'QA: CCTV shows another student.') && str_contains($summary, 'Dismissed by'), 'The summary does not show the reason');
+    expect(str_contains($staff->get('penalties', ['view' => 'record'])['body'], 'Reason: QA: CCTV shows another student.'), 'The list does not show the reason');
+    return 'DISMISSED, kept, reason audited and shown; issue refused';
 });
 
 // Penalty notices and receipts -------------------------------------------------------------------------------------

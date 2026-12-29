@@ -10,6 +10,11 @@ if ($reference !== '' && !$rows) {
 }
 
 $tabs = ['record' => 'Incidents', 'review' => 'Review and Issue', 'history' => 'Penalties and Payments', 'reports' => 'Reports'];
+$incidentId = $penaltyStaff && $reference === '' ? input('incident', $_GET) : '';
+$viewed = $incidentId === '' ? null : incident_record((int) $incidentId);
+if ($viewed === false) {
+    throw new HttpError('This incident could not be found.', 404);
+}
 $tab = $penaltyStaff ? (array_key_exists(input('view', $_GET), $tabs) ? input('view', $_GET) : 'review') : '';
 $retry = $error !== '' ? input('action') . '-' . input('id') : '';
 
@@ -205,6 +210,60 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         </div>
     </section>
 
+<?php elseif ($viewed): ?>
+    <?php
+    require_once __DIR__ . '/module1_ui.php';
+    $penalties = incident_penalties((int) $viewed['violation_id']);
+    $steps = incident_history($viewed, $penalties);
+    $current = $penalties && $penalties[0]['status'] !== 'VOID' ? $penalties[0] : null;
+    $dismissal = array_filter($steps, fn (array $step): bool => $step['action'] === 'INCIDENT_DISMISSED');
+    $dismissal = $viewed['status'] === 'DISMISSED' && $dismissal ? end($dismissal) : null;
+    $equipment = [];
+    if ($viewed['asset_tag']) {
+        $equipment = ['Equipment' => e($viewed['model_name']) . '<small class="d-block fw-normal text-body-secondary ref">' . e($viewed['asset_tag']) . '</small>',
+            'Borrowing' => $user['role'] === 'TECHNICAL_STAFF'
+                ? '<a class="text-link ref" href="' . e(page_url('loans', ['reference' => $viewed['borrowing_reference']])) . '">' . e($viewed['borrowing_reference']) . '</a>'
+                : '<span class="ref">' . e($viewed['borrowing_reference']) . '</span>',
+            'Due back' => e(date_label($viewed['expected_return_at'])),
+            'Returned' => $viewed['return_condition'] === 'MISSING' ? 'Not returned' : e(date_label($viewed['returned_at'])),
+            'Condition' => e(label((string) $viewed['return_condition'])),
+            'Inspection note' => e($viewed['inspection_note'] ?: '—')];
+    }
+    ?>
+    <a class="text-link back-link d-inline-flex align-items-center gap-1 mb-3" href="<?= e(page_url('penalties', ['view' => 'record']) . '#incidents') ?>"><?= icon('chevron', 16) ?> Back to all incidents</a>
+    <div class="row g-3">
+        <section class="col-lg-7"><div class="card h-100"><div class="card-body p-md-4">
+            <h2 class="card-title mb-2"><?= e(label($viewed['violation_type'])) ?> <?= badge($viewed['status']) ?></h2>
+            <?php module1_details([
+                'Student' => e($viewed['full_name']) . '<small class="d-block fw-normal text-body-secondary">' . e($viewed['university_id']) . '</small>',
+                'Occurred' => e(date_label($viewed['occurred_at'])),
+                'What happened' => e($viewed['description']),
+            ] + $equipment) ?>
+        </div></div></section>
+        <section class="col-lg-5"><div class="card h-100"><div class="card-body p-md-4">
+            <h2 class="card-title mb-2">Outcome</h2>
+            <?php if ($viewed['status'] === 'DISMISSED'): ?>
+                <p class="mb-3">This incident was dismissed. The student has no penalty for it.</p>
+                <?php module1_details(['Reason' => e($dismissal['description'] ?? 'No reason was recorded.')]
+                    + ($dismissal ? ['Dismissed by' => e($dismissal['full_name'] ?? 'System'), 'Dismissed on' => e(date_label($dismissal['created_at']))] : [])) ?>
+            <?php elseif ($current): ?>
+                <p class="mb-3">A penalty was issued for this incident.</p>
+                <?php module1_details([
+                    'Fine' => e(money($current['fine_amount'])),
+                    'Demerit points' => e($current['demerit_points']),
+                    'Payment' => badge($current['status']) . (penalty_overdue($current) ? ' ' . badge('OVERDUE', 'Overdue') : ''),
+                    'Due date' => e(date_label($current['due_date'], 'd M Y')),
+                    'Issued by' => e($current['issued_by_name'] ?? 'System'),
+                ]) ?>
+                <a class="btn btn-primary mt-3" href="<?= e(page_url('penalties', ['reference' => $current['qr_reference']])) ?>">Open receipt</a>
+            <?php else: ?>
+                <p class="mb-3">Waiting for review.<?= $penalties ? ' The earlier penalty was voided: ' . e($penalties[0]['void_reason']) : '' ?></p>
+                <a class="btn btn-primary" href="<?= e(page_url('penalties', ['view' => 'review']) . '#incident-' . $viewed['violation_id']) ?>">Review this incident</a>
+            <?php endif ?>
+        </div></div></section>
+    </div>
+    <div class="mb-4 pb-2"><?php module1_history('Incident history', $steps, 'No steps have been recorded for this incident yet.') ?></div>
+
 <?php elseif ($student): ?>
     <?php
     $restrictions = personal_restrictions((int) $user['user_id']);
@@ -315,11 +374,13 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
             <div class="card table-responsive table-wrap">
                 <?php if (!$register) empty_state($searching($incidentSearch) ? 'No incidents match this search.' : 'There are no incident records.'); ?>
                 <?php if ($register): ?><table class="table table-hover align-middle">
-                    <thead><tr><th scope="col">Incident</th><th scope="col">Student</th><th scope="col">Occurred</th><th scope="col">Status</th></tr></thead>
+                    <thead><tr><th scope="col">Incident</th><th scope="col">Student</th><th scope="col">Occurred</th><th scope="col">Status</th><th scope="col">Summary</th></tr></thead>
                     <tbody><?php foreach ($register as $incident): ?><tr>
                         <td><strong><?= e(label($incident['violation_type'])) ?></strong><small><?= e($incident['description']) ?></small></td>
                         <td><?= e($incident['full_name']) ?><small><?= e($incident['university_id']) ?></small></td>
-                        <td class="nowrap"><?= e(date_label($incident['occurred_at'])) ?></td><td><?= badge($incident['status']) ?></td>
+                        <td class="nowrap"><?= e(date_label($incident['occurred_at'])) ?></td>
+                        <td><?= badge($incident['status']) ?><?php if ($incident['status'] === 'DISMISSED' && $incident['dismiss_reason']): ?><small class="text-break">Reason: <?= e(mb_strimwidth($incident['dismiss_reason'], 0, 100, '…')) ?></small><?php endif ?></td>
+                        <td><a class="text-link fw-semibold" href="<?= e(page_url('penalties', ['incident' => $incident['violation_id']])) ?>" aria-label="<?= e('View ' . label($incident['violation_type']) . ' incident of ' . $incident['full_name']) ?>">View</a></td>
                     </tr><?php endforeach ?></tbody>
                 </table><?php endif ?>
             </div>
