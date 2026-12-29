@@ -9,7 +9,7 @@ function manage_inventory(array $staff): void
 {
     require_role($staff, ['TECHNICAL_STAFF']);
     $action = choice('action', ['create_model', 'update_model', 'archive_model', 'delete_model',
-        'create_unit', 'update_unit', 'delete_unit']);
+        'create_unit', 'update_unit', 'archive_unit', 'delete_unit']);
     $id = (int) input('id');
     [$message, $target] = transaction(function () use ($staff, $action, $id): array {
         locked_user($staff);
@@ -152,8 +152,17 @@ function unit_action(array $staff, string $action, int $id): array
             audit($actor, 'equipment', $id, 'UPDATE_UNIT', sprintf('Saved %s. Service %s to %s.', $fields[2], $unit['service_status'], $service));
             return ['Unit details saved.', ['unit' => $id]];
         }
+        if ($action === 'archive_unit') {
+            if ($unit['service_status'] === 'ARCHIVED') {
+                throw new FormError('This unit is already archived.');
+            }
+            assert_unit_free($id);
+            query("UPDATE equipment SET service_status = 'ARCHIVED' WHERE equipment_id = ?", [$id]);
+            audit($actor, 'equipment', $id, 'ARCHIVE_UNIT', 'Archived ' . $unit['asset_tag'] . '.');
+            return ['Unit archived. Its borrowing history is kept.', ['unit' => $id]];
+        }
         if (unit_was_borrowed($id)) {
-            throw new FormError('This unit has borrowing records, so it cannot be deleted. Choose Archived in Edit unit instead.');
+            throw new FormError('This unit has borrowing records, so it cannot be deleted. Archive it instead.');
         }
         query('DELETE FROM equipment WHERE equipment_id = ?', [$id]);
         audit($actor, 'equipment', $id, 'DELETE_UNIT', 'Deleted ' . $unit['asset_tag'] . '.');

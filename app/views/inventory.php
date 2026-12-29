@@ -80,24 +80,27 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
                     'Current availability' => badge($available ? 'AVAILABLE' : 'UNAVAILABLE', $available ? 'Available now' : 'Not available now'),
                 ]) ?>
                 <?php if ($manage): ?>
-                    <?php $borrowed = unit_was_borrowed($unitId); ?>
+                    <?php
+                    // A unit that was ever borrowed can only be archived. A unit with no borrowing history can be deleted.
+                    $borrowed = unit_was_borrowed($unitId);
+                    $remove = $borrowed ? 'Archive unit' : 'Delete unit';
+                    $canRemove = !$borrowed || $unit['service_status'] !== 'ARCHIVED';
+                    ?>
                     <div class="d-flex flex-wrap gap-2 mt-3 d-print-none">
                         <a class="btn btn-primary" href="<?= e(page_url('inventory', ['unit' => $unitId, 'edit' => 1])) ?>">Edit unit</a>
-                        <button type="button" class="btn btn-outline-danger" data-dialog="delete-unit">Delete unit</button>
+                        <?php if ($canRemove): ?><button type="button" class="btn <?= $borrowed ? 'btn-outline-primary' : 'btn-outline-danger' ?>" data-dialog="remove-unit"><?= e($remove) ?></button><?php endif ?>
                     </div>
-                    <dialog class="form-dialog" id="delete-unit" aria-labelledby="delete-unit-title">
-                        <div class="dialog-head modal-header"><h2 class="modal-title" id="delete-unit-title"><?= $borrowed ? 'This unit cannot be deleted' : 'Delete ' . e($unit['asset_tag']) . '?' ?></h2>
-                            <button type="button" class="btn-close dialog-close m-0" aria-label="Close"></button></div>
-                        <div class="dialog-body modal-body">
-                        <?php if ($borrowed): ?>
-                            <p>It has borrowing records that must be kept. To take it out of use, open <strong>Edit unit</strong> and choose <strong>Archived</strong> as the service condition.</p>
-                            <a class="btn btn-primary" href="<?= e(page_url('inventory', ['unit' => $unitId, 'edit' => 1])) ?>">Edit unit</a>
-                        <?php else: ?>
-                            <p>The unit and its QR tag will be removed permanently. This cannot be undone.</p>
-                            <?php $actionForm('delete_unit', $unitId, 'Delete unit', 'btn btn-danger') ?>
-                        <?php endif ?>
-                        </div>
-                    </dialog>
+                    <?php if ($canRemove): ?>
+                        <dialog class="form-dialog" id="remove-unit" aria-labelledby="remove-unit-title">
+                            <div class="dialog-head modal-header"><h2 class="modal-title" id="remove-unit-title"><?= e(($borrowed ? 'Archive ' : 'Delete ') . $unit['asset_tag'] . '?') ?></h2>
+                                <button type="button" class="btn-close dialog-close m-0" aria-label="Close"></button></div>
+                            <div class="dialog-body modal-body">
+                                <p><?= $borrowed ? 'Students will no longer see or borrow this unit. Its borrowing history is kept, and you can bring it back in Edit unit.'
+                                    : 'The unit and its QR tag will be removed permanently. This cannot be undone.' ?></p>
+                                <?php $actionForm($borrowed ? 'archive_unit' : 'delete_unit', $unitId, $remove, $borrowed ? 'btn btn-primary' : 'btn btn-danger') ?>
+                            </div>
+                        </dialog>
+                    <?php endif ?>
                 <?php endif ?>
             </div></div></section>
             <section class="col-lg-5"><div class="card h-100"><div class="card-body p-md-4<?= $unit['approval_status'] === 'APPROVED' ? ' d-flex align-items-center justify-content-center' : '' ?>">
