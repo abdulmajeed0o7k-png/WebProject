@@ -31,9 +31,9 @@ $studentProgrammes = query("SELECT COALESCE(NULLIF(TRIM(programme), ''), 'Progra
         <?php stat_card('Deactivated accounts', $accountStatus['DEACTIVATED'], 'Cannot sign in', 'user', 'blue'); ?>
     </div>
     <div class="row row-cols-1 row-cols-lg-2 g-3">
-        <div class="col d-grid"><?php report_chart('Student registrations by month', 'By the date the account was created (users table, COUNT).', $registrations, 'Students', 'No students registered in the last six months.', null, 'line'); ?></div>
-        <div class="col d-grid"><?php report_chart('Accounts by status', 'Every account is counted once (users table, COUNT).', array_combine(array_map('label', array_keys($accountStatus)), $accountStatus), 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>
-        <div class="col d-grid"><?php report_chart('Accounts by role', 'Every account is counted once (users table, COUNT).', $roleRows, 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>
-        <div class="col d-grid"><?php report_chart('Active students by programme', 'Active student accounts (users table, COUNT).', $studentProgrammes, 'Students', 'No students are active.', null, 'bar'); ?></div>
+        <div class="col d-grid"><?php report_chart('Student registrations by month', 'By the date the account was created.', $registrations, 'Students', 'No students registered in the last six months.', null, 'line'); ?></div>
+        <div class="col d-grid"><?php report_chart('Accounts by status', 'All accounts in the system.', array_combine(array_map('label', array_keys($accountStatus)), $accountStatus), 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>
+        <div class="col d-grid"><?php report_chart('Accounts by role', 'Students and staff with an account.', $roleRows, 'Accounts', 'No accounts are recorded.', null, 'bar'); ?></div>
+        <div class="col d-grid"><?php report_chart('Active students by programme', 'Students who can sign in now.', $studentProgrammes, 'Students', 'No students are active.', null, 'bar'); ?></div>
     </div>
 </section>

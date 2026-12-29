@@ -137,15 +137,15 @@ module1_alerts($error, $message);
     </div>
 
     <div class="row row-cols-1 row-cols-xl-2 g-3">
-        <?php $chart('Requests by status', 'Each request is counted once by its current status (borrowings table).', $statusRows, 'bar'); ?>
-        <?php $chart('Requests per month', 'Requests made in each month of the period (borrowings table).', array_sum($monthRows) ? $monthRows : [], 'line'); ?>
+        <?php $chart('Requests by status', 'Your requests in this period.', $statusRows, 'bar'); ?>
+        <?php $chart('Requests per month', 'By the month you made the request.', array_sum($monthRows) ? $monthRows : [], 'line'); ?>
     </div>
 
     <div class="row g-3 mt-0">
         <div class="col-xl-6">
             <section class="card h-100"><div class="card-body p-md-4 report-chart">
                 <h3 class="card-title">Borrowing hours by equipment category</h3>
-                <p class="card-text">Items and hours per category (borrowing items joined with requests, units and models).</p>
+                <p class="card-text">How many items you requested and how long you had them.</p>
                 <?php if (!$report['byCategory']): ?>
                     <?php borrowing_empty('No equipment was requested in this period.'); ?>
                 <?php else: ?>

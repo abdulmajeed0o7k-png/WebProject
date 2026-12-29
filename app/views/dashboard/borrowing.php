@@ -28,8 +28,8 @@ $deskOverdue = query("SELECT b.qr_reference, u.full_name, u.university_id, e.ass
         <?php stat_card('Borrowing hours', number_format((float) $desk['hours'], 2), 'Total time of returned items', 'clock', 'teal'); ?>
     </div>
     <div class="report-grid">
-        <?php report_chart('Borrowing requests by status', 'Each request is counted once (borrowings table).', array_combine(array_map('label', array_keys($requestStatus)), $requestStatus), 'Requests', 'No borrowing requests are recorded.', null, 'bar'); ?>
-        <?php report_chart('Most borrowed equipment models', 'Borrowed items per model (borrowing items joined with equipment and models).', $topModels, 'Items', 'No equipment has been borrowed yet.', null, 'bar'); ?>
+        <?php report_chart('Borrowing requests by status', 'All borrowing requests so far.', array_combine(array_map('label', array_keys($requestStatus)), $requestStatus), 'Requests', 'No borrowing requests are recorded.', null, 'bar'); ?>
+        <?php report_chart('Most borrowed equipment models', 'The models students ask for most.', $topModels, 'Items', 'No equipment has been borrowed yet.', null, 'bar'); ?>
     </div>
     <div class="card mt-3">
         <div class="card-header d-flex justify-content-between align-items-center gap-2"><h3 class="h6 mb-0">Overdue items to follow up</h3>

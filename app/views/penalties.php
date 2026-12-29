@@ -607,12 +607,12 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
         ['Outstanding balance', money($report['balance']), $report['unpaid'] . ((int) $report['unpaid'] === 1 ? ' unpaid penalty' : ' unpaid penalties'), 'list', 'blue'],
     ]); ?>
             <div class="report-grid penalty-reports mb-3">
-                <?php report_chart('Incidents by violation type', 'Incidents that occurred in this period (violations table, COUNT).', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'No incidents occurred in this period.', null, 'bar'); ?>
-                <?php report_chart('Issued fines by violation type', 'Non-void fines (penalties joined with violations, SUM).', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines were issued in this period.', $moneyText, 'bar'); ?>
-                <?php report_chart('Damage and loss fines by equipment category', 'Penalties joined with violations, borrowed items, equipment units and models (SUM).', $damageByCategory, 'Fines', 'No damage or loss fines were issued in this period.', $moneyText, 'bar'); ?>
+                <?php report_chart('Incidents by violation type', 'Incidents that happened in this period.', array_combine(array_map('label', array_keys($byType)), $byType), 'Incidents', 'No incidents occurred in this period.', null, 'bar'); ?>
+                <?php report_chart('Issued fines by violation type', 'Voided penalties are not included.', array_combine(array_map('label', array_keys($finesByType)), $finesByType), 'Fines', 'No fines were issued in this period.', $moneyText, 'bar'); ?>
+                <?php report_chart('Damage and loss fines by equipment category', 'Fines for equipment that was damaged or lost.', $damageByCategory, 'Fines', 'No damage or loss fines were issued in this period.', $moneyText, 'bar'); ?>
                 <section class="card panel-padding month-chart">
                     <h3 class="fw-semibold mb-0">Collected and outstanding by month</h3>
-                    <p class="small text-body-secondary mb-3">Non-void fines by the month they were issued (penalties table, SUM).</p>
+                    <p class="small text-body-secondary mb-3">By the month the fine was issued. Voided penalties are not included.</p>
                     <?php if (!$months): ?>
                         <?php empty_state('No fines were issued in this period.'); ?>
                     <?php else: $highest = max(1, ...array_map('floatval', array_column($months, 'fines'))); ?>

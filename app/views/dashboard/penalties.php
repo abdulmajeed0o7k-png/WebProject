@@ -50,13 +50,13 @@ $topStudents = query("SELECT u.full_name, u.university_id, COUNT(*) AS penalties
             ? 'All time; includes ' . money($penaltySummary['void_paid']) . ' paid on voided penalties' : 'All payments verified to date', 'check', 'teal'); ?>
     </div>
     <div class="row g-3 mt-0 penalty-charts">
-        <div class="col-12 col-xl-4"><?php report_chart('Violation trend', 'Incidents recorded in each of the last six months (violations table, COUNT).', $violationTrend, 'Incidents', 'No incidents were recorded in the last six months.', null, 'line'); ?></div>
-        <div class="col-md-6 col-xl-4"><?php report_chart('Enforcement in force', 'Students per current restriction level (restrictions table, COUNT).', $levelRows, 'Students', 'No restriction is currently in force.', null, 'bar'); ?></div>
-        <div class="col-md-6 col-xl-4"><?php report_chart('Penalties by programme', 'Non-void penalties by student programme (penalties joined with violations and users, COUNT).', $penaltyProgrammes, 'Penalties', 'No penalties are on record.'); ?></div>
+        <div class="col-12 col-xl-4"><?php report_chart('Violation trend', 'Incidents recorded in each of the last six months.', $violationTrend, 'Incidents', 'No incidents were recorded in the last six months.', null, 'line'); ?></div>
+        <div class="col-md-6 col-xl-4"><?php report_chart('Enforcement in force', 'Students under each restriction now.', $levelRows, 'Students', 'No restriction is currently in force.', null, 'bar'); ?></div>
+        <div class="col-md-6 col-xl-4"><?php report_chart('Penalties by programme', 'Voided penalties are not included.', $penaltyProgrammes, 'Penalties', 'No penalties are on record.'); ?></div>
     </div>
     <div class="card mt-3">
         <div class="card-header"><h3 class="h6 mb-0">Highest demerit totals</h3>
-            <p class="small text-body-secondary mb-0">Non-void penalties joined with incidents and students. Enforcement follows Table 3 of the project brief.</p></div>
+            <p class="small text-body-secondary mb-0">Students with the most demerit points. Voided penalties are not included.</p></div>
         <?php if (!$topStudents): ?>
             <?php empty_state('No student has demerit points.'); ?>
         <?php else: ?>

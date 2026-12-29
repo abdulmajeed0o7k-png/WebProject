@@ -77,13 +77,13 @@ $shown = date_label($from, 'j M Y') . ' to ' . date_label($to, 'j M Y') . ($labI
         <?php stat_card('Upcoming closures', $closureCount, 'Planned and not started yet', 'lock', 'gold'); ?>
     </div>
     <div class="row row-cols-1 row-cols-lg-2 g-3">
-        <div class="col-lg-12 d-grid"><?php report_chart('Bookings by day', 'By start date, without cancelled bookings (bookings table, COUNT).', $dayRows, 'Bookings', 'No bookings are planned for these dates.', null, 'line'); ?></div>
-        <div class="col d-grid"><?php report_chart('Bookings by status', 'Missed means confirmed with no check-in before the end time (bookings table, COUNT).', $statusRows, 'Bookings', 'No bookings are recorded for these dates.', null, 'bar'); ?></div>
-        <div class="col d-grid"><?php report_chart('Occupied hours by laboratory', 'Completed sessions (bookings joined with spaces and labs, SUM).', $occupancyRows, 'Hours', 'No completed sessions fall in these dates.', $hours, 'bar'); ?></div>
-        <div class="col-lg-12 d-grid"><?php report_chart('Most booked spaces', 'The top eight, without cancelled bookings (bookings joined with spaces and labs, COUNT).', $spaceRows, 'Bookings', 'No spaces were booked for these dates.', null, 'bar'); ?></div>
+        <div class="col-lg-12 d-grid"><?php report_chart('Bookings by day', 'Cancelled bookings are not included.', $dayRows, 'Bookings', 'No bookings are planned for these dates.', null, 'line'); ?></div>
+        <div class="col d-grid"><?php report_chart('Bookings by status', 'Missed means nobody checked in before the booking ended.', $statusRows, 'Bookings', 'No bookings are recorded for these dates.', null, 'bar'); ?></div>
+        <div class="col d-grid"><?php report_chart('Occupied hours by laboratory', 'From check-in to check-out, for completed sessions.', $occupancyRows, 'Hours', 'No completed sessions fall in these dates.', $hours, 'bar'); ?></div>
+        <div class="col-lg-12 d-grid"><?php report_chart('Most booked spaces', 'The eight rooms and workstations with the most bookings.', $spaceRows, 'Bookings', 'No spaces were booked for these dates.', null, 'bar'); ?></div>
         <div class="col-lg-12 d-grid"><div class="card">
             <div class="card-body pb-2"><h3>Bookings and borrowed equipment by laboratory</h3>
-                <p class="card-text">Lab bookings, with the equipment items collected from the same lab (joined with equipment borrowing, COUNT).</p></div>
+                <p class="card-text">Lab bookings and equipment items collected from each laboratory.</p></div>
             <?php if (!$labUse): ?><?php empty_state('No bookings or borrowed items fall in these dates.'); ?><?php else: ?>
                 <div class="table-responsive table-wrap"><table class="table table-hover align-middle" data-no-stack>
                     <thead><tr><th scope="col">Laboratory</th><th scope="col">Bookings</th><th scope="col">Items</th></tr></thead>

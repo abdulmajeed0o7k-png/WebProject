@@ -21,9 +21,9 @@ $categoryRows = query("SELECT m.category, COUNT(*) AS units FROM equipment e JOI
         <p>Physical units by service condition, laboratory and category<?= $clearanceStaff ? ', and students whose latest clearance is approved, by programme' : '' ?>.</p></div>
         <a class="text-link" href="<?= e(page_url('inventory')) ?>">Open equipment inventory</a></div>
     <div class="row row-cols-1 row-cols-lg-2 g-3">
-        <div class="col d-grid"><?php report_chart('Units by service condition', 'Each physical unit is counted once (equipment table).', $serviceRows, 'Units', 'No equipment units are registered.', null, 'bar'); ?></div>
-        <?php if ($clearanceStaff): ?><div class="col d-grid"><?php report_chart('Approved borrowers by programme', 'Latest clearance approved and account active (clearances joined with users).', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.', null, 'bar'); ?></div><?php endif ?>
-        <div class="col d-grid"><?php report_chart('Equipment units by laboratory', 'Units by home laboratory, without archived units (equipment joined with labs).', $labRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
-        <div class="<?= $clearanceStaff ? 'col' : 'col-lg-12' ?> d-grid"><?php report_chart('Equipment units by category', 'Units by model category, without archived units (equipment joined with equipment models).', $categoryRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
+        <div class="col d-grid"><?php report_chart('Units by service condition', 'All registered units, including archived ones.', $serviceRows, 'Units', 'No equipment units are registered.', null, 'bar'); ?></div>
+        <?php if ($clearanceStaff): ?><div class="col d-grid"><?php report_chart('Approved borrowers by programme', 'Students who are cleared to borrow equipment.', $programmeRows, 'Students', 'No students currently hold approved borrowing clearance.', null, 'bar'); ?></div><?php endif ?>
+        <div class="col d-grid"><?php report_chart('Equipment units by laboratory', 'Where the equipment is kept. Archived units are not included.', $labRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
+        <div class="<?= $clearanceStaff ? 'col' : 'col-lg-12' ?> d-grid"><?php report_chart('Equipment units by category', 'Archived units are not included.', $categoryRows, 'Units', 'No current equipment units are registered.', null, 'bar'); ?></div>
     </div>
 </section>
