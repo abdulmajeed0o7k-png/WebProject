@@ -43,7 +43,7 @@ function password_requests(): array
     return array_map('intval', query("SELECT a.record_id FROM audit_logs a JOIN users u ON u.user_id = a.record_id
         WHERE a.table_name = 'users' AND a.action = 'PASSWORD_RESET_REQUEST' AND u.account_status = 'ACTIVE'
         AND NOT EXISTS (SELECT 1 FROM audit_logs later WHERE later.table_name = 'users' AND later.record_id = a.record_id
-            AND later.audit_id > a.audit_id AND later.action IN ('PASSWORD_RESET_REQUEST','PASSWORD_RESET_LINK','PASSWORD_CHANGED'))
+            AND later.audit_id > a.audit_id AND later.action IN ('PASSWORD_RESET_REQUEST','PASSWORD_RESET_LINK','PASSWORD_RESET_REJECTED','PASSWORD_CHANGED'))
         ORDER BY a.audit_id")->fetchAll(PDO::FETCH_COLUMN));
 }
 
@@ -69,12 +69,27 @@ function create_reset_link(array $actor, int $id): void
     redirect('accounts', ['id' => $id]);
 }
 
+// The administrator refuses a request. The password stays the same, and an unused link stops working.
+function reject_password_request(array $actor, int $id): void
+{
+    transaction(function () use ($actor, $id): void {
+        locked_user($actor);
+        query('SELECT user_id FROM users WHERE user_id = ? FOR UPDATE', [$id])->fetch();
+        if (!in_array($id, password_requests(), true)) {
+            throw new FormError('This password request was already answered.');
+        }
+        audit((int) $actor['user_id'], 'users', $id, 'PASSWORD_RESET_REJECTED', 'Rejected the password reset request.');
+    });
+    set_flash('Password reset request rejected. The password was not changed.');
+    redirect('accounts', ['id' => $id]);
+}
+
 // A link works for one hour, once, and only while it is the newest password event of an active account.
 function reset_link_valid(int $id, string $token): bool
 {
     $latest = query("SELECT a.action, a.description, a.created_at >= NOW() - INTERVAL " . RESET_LINK_MINUTES . " MINUTE AS fresh
         FROM audit_logs a JOIN users u ON u.user_id = a.record_id
-        WHERE a.table_name = 'users' AND a.record_id = ? AND a.action IN ('PASSWORD_RESET_LINK','PASSWORD_CHANGED')
+        WHERE a.table_name = 'users' AND a.record_id = ? AND a.action IN ('PASSWORD_RESET_LINK','PASSWORD_RESET_REJECTED','PASSWORD_CHANGED')
         AND u.account_status = 'ACTIVE' ORDER BY a.audit_id DESC LIMIT 1", [$id])->fetch();
     return $latest && $latest['action'] === 'PASSWORD_RESET_LINK' && (int) $latest['fresh'] === 1
         && hash_equals($latest['description'], hash('sha256', $token));

@@ -78,11 +78,13 @@ module1_alerts($error, $message);
                 <p class="form-text">Give it only to this person. It works once, for <?= e(RESET_LINK_MINUTES) ?> minutes, and is not shown again.</p>
                 <a class="btn btn-outline-primary mt-2" href="<?= e('mailto:' . $account['email'] . '?subject=' . rawurlencode('MyFKLab password reset') . '&body=' . rawurlencode("Open this link within " . RESET_LINK_MINUTES . " minutes to choose a new password:\n\n" . $resetLink)) ?>">Open in my email app</a>
             <?php else: ?>
-                <?php if (in_array($accountId, password_requests(), true)): ?><div class="alert alert-warning mb-3" role="status"><?= icon('lock', 18) ?><span>This person asked for a password reset.</span></div><?php endif ?>
+                <?php $asked = in_array($accountId, password_requests(), true); ?>
+                <?php if ($asked): ?><div class="alert alert-warning mb-3" role="status"><?= icon('lock', 18) ?><span>This person asked for a password reset.</span></div><?php endif ?>
                 <p class="card-text mb-3">Confirm who the person is first. Then create a link that lets them choose a new password. You never see their password.</p>
-                <form method="post" action="<?= e(page_url('accounts', ['id' => $accountId])) ?>">
-                    <?php csrf_field() ?><input type="hidden" name="action" value="reset_link">
-                    <button type="submit" class="btn btn-outline-primary">Create reset link</button>
+                <form method="post" action="<?= e(page_url('accounts', ['id' => $accountId])) ?>" class="d-flex flex-wrap gap-2">
+                    <?php csrf_field() ?>
+                    <button type="submit" name="action" value="reset_link" class="btn <?= $asked ? 'btn-primary' : 'btn-outline-primary' ?>"><?= $asked ? 'Approve and create reset link' : 'Create reset link' ?></button>
+                    <?php if ($asked): ?><button type="submit" name="action" value="reject_reset" class="btn btn-outline-danger">Reject</button><?php endif ?>
                 </form>
             <?php endif ?>
         </div></section>

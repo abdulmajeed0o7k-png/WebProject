@@ -106,6 +106,7 @@ try {
                     'create' => create_account($user),
                     'delete' => delete_account($user, (int) input('id', $_GET)),
                     'reset_link' => create_reset_link($user, (int) input('id', $_GET)),
+                    'reject_reset' => reject_password_request($user, (int) input('id', $_GET)),
                     default => update_account($user, (int) input('id', $_GET)),
                 },
                 'spaces' => (function () use ($user): void {
