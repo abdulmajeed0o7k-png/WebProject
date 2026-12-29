@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/borrowing_tabs.php';
 $staff = $user['role'] === 'TECHNICAL_STAFF';
 $slot = null;
 $filterError = '';
@@ -75,35 +76,35 @@ if (!$staff) {
 }
 $selectableCount = count(array_filter($rows, fn (array $row): bool => $row['state'] !== 'unavailable'));
 
-page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
+module1_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
     $staff ? 'View physical units, asset tags, approval and service status.' : 'Borrow lab equipment in three steps: choose your dates, select the units, then review and send your request.',
     $staff ? page_url('loans') : null, $staff ? 'Borrowing records' : null);
+if (!$staff) borrowing_tabs($page);
+module1_alerts($error, $message);
 ?>
-<?php if (!$staff) require __DIR__ . '/borrowing_tabs.php'; ?>
-<?php require __DIR__ . '/notice.php' ?>
 <?php if (!$staff && $clearance !== 'APPROVED'): ?>
     <div class="alert alert-info" role="status"><?= icon('alert', 18) ?><span>
         Approved borrowing clearance is required to submit a request.
-        <a class="text-link" href="<?= e(page_url('clearance')) ?>">View clearance</a>
+        <a class="alert-link" href="<?= e(page_url('clearance')) ?>">View clearance</a>
     </span></div>
 <?php endif ?>
 <?php if (!$reference): ?>
     <?php $categories = query('SELECT DISTINCT category FROM equipment_models ORDER BY category')->fetchAll(PDO::FETCH_COLUMN); ?>
-    <form method="get" action="index.php" class="card catalogue-filters" id="catalogue-filters" role="search" aria-label="Equipment catalogue filters">
+    <form method="get" action="index.php" class="card card-body flex-grow-0 d-print-none" id="catalogue-filters" role="search" aria-label="Equipment catalogue filters">
         <input type="hidden" name="page" value="equipment">
         <?php if (!$staff): ?>
-            <fieldset class="date-picker">
-                <legend><?= step_number(1) ?> When do you need it?</legend>
-                <p class="field-help">Availability below updates for the times you choose.</p>
-                <div class="row g-3 date-fields">
-                    <div class="col-sm-6"><label class="form-label" for="start">Pickup</label><input class="form-control" type="datetime-local" id="start" name="start" value="<?= e(input('start', $_GET)) ?>" data-min-now></div>
-                    <div class="col-sm-6"><label class="form-label" for="end">Return</label><input class="form-control" type="datetime-local" id="end" name="end" value="<?= e(input('end', $_GET)) ?>" data-min-now
+            <fieldset class="border-bottom pb-3 mb-3">
+                <legend class="d-inline-flex align-items-center gap-2 fw-semibold"><?= step_number(1) ?> When do you need it?</legend>
+                <p class="form-text mt-0 mb-2">Availability below updates for the times you choose.</p>
+                <div class="row g-3">
+                    <div class="col-sm-6 col-xl-4"><label class="form-label" for="start">Pickup</label><input class="form-control" type="datetime-local" id="start" name="start" value="<?= e(input('start', $_GET)) ?>" data-min-now></div>
+                    <div class="col-sm-6 col-xl-4"><label class="form-label" for="end">Return</label><input class="form-control" type="datetime-local" id="end" name="end" value="<?= e(input('end', $_GET)) ?>" data-min-now
                         data-after="start" data-after-message="The return time must be after the pickup time."></div>
                 </div>
             </fieldset>
         <?php endif ?>
-        <div class="row g-3 align-items-end filter-fields">
-            <div class="col-md-12 col-lg-4 filter-search"><label class="form-label" for="q">Equipment or asset tag</label><input class="form-control" id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
+        <div class="row g-3 align-items-end">
+            <div class="col-md-12 col-lg-4"><label class="form-label" for="q">Equipment or asset tag</label><input class="form-control" id="q" name="q" type="search" placeholder="Search equipment" value="<?= e(input('q', $_GET)) ?>" maxlength="100"></div>
             <div class="col-sm-6 col-lg-3"><label class="form-label" for="category">Category</label><select class="form-select" id="category" name="category"><option value="">All categories</option>
                 <?php foreach ($categories as $category): ?><option value="<?= e($category) ?>" <?= $category === input('category', $_GET) ? 'selected' : '' ?>><?= e($category) ?></option><?php endforeach ?>
             </select></div>
@@ -111,75 +112,75 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
                 <?php foreach (active_labs() as $lab): ?><option value="<?= e($lab['lab_id']) ?>"
                     <?= (string) $lab['lab_id'] === input('lab', $_GET) ? 'selected' : '' ?>><?= e($lab['lab_name']) ?></option><?php endforeach ?>
             </select></div>
-            <div class="col-lg-auto col-12 d-grid"><button type="submit" class="btn btn-outline-primary filter-submit">Search</button></div>
+            <div class="col-lg-auto col-12 d-grid"><button type="submit" class="btn btn-outline-primary">Search</button></div>
         </div>
     </form>
 <?php else: ?>
-    <a class="text-link back-link" href="<?= e(page_url('equipment')) ?>"><?= icon('chevron', 16) ?> Back to equipment</a>
+    <a class="back-link align-self-start fw-semibold" href="<?= e(page_url('equipment')) ?>"><?= icon('chevron', 16) ?> Back to equipment</a>
 <?php endif ?>
 
-<div id="equipment-results">
+<div id="equipment-results" class="mb-4<?= $reference ? '' : ' mt-4 pt-2' ?>">
 <?php if ($filterError): ?><p class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span><?= e($filterError) ?></span></p><?php endif ?>
 <?php if ($restricted): ?>
     <div class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span>
         An active laboratory restriction on your account prevents borrowing for these dates, so equipment cannot be selected.
-        <a class="text-link" href="<?= e(page_url('penalties')) ?>">View penalties</a>
+        <a class="alert-link" href="<?= e(page_url('penalties')) ?>">View penalties</a>
     </span></div>
 <?php endif ?>
 
 <?php if ($reference): ?>
     <?php $row = $rows[0]; $unit = $row['unit']; ?>
-    <section class="section-block card equipment-detail-page">
+    <section class="card"><div class="card-body p-md-4">
         <?php require __DIR__ . '/equipment_detail.php' ?>
-    </section>
+    </div></section>
 <?php else: ?>
-    <section class="section-block" aria-labelledby="catalogue-heading">
-        <div class="section-header catalogue-header"><div>
-            <h2 id="catalogue-heading"><?= $staff ? 'Registered equipment' : step_number(2) . ' Select the equipment you need' ?></h2>
-            <p><?php if ($staff): ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units')) ?>
+    <section aria-labelledby="catalogue-heading">
+        <div class="mb-3 catalogue-header">
+            <h2 class="mb-1" id="catalogue-heading"><?= $staff ? 'Registered equipment' : step_number(2) . ' Select the equipment you need' ?></h2>
+            <p class="text-body-secondary"><?php if ($staff): ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units')) ?>
                 <?php elseif ($slot): ?><?= e($selectableCount . ' of ' . count($rows) . ' units available from ' . date_label($slot[0]) . ' to ' . date_label($slot[1]) . '.') ?>
                 <?php else: ?><?= e(count($rows) . ' ' . (count($rows) === 1 ? 'unit' : 'units') . '. Choose pickup and return times to confirm availability.') ?><?php endif ?></p>
-        </div></div>
-        <?php if (!$rows) empty_state('No equipment matches your search. Try changing a filter.'); ?>
-        <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 row-cols-xxl-4 g-3 equipment-grid">
+        </div>
+        <?php if (!$rows) borrowing_empty('No equipment matches your search. Try changing a filter.'); ?>
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-3 row-cols-xxl-4 g-3">
             <?php foreach ($rows as $index => $row): $unit = $row['unit']; $id = (string) $unit['equipment_id']; ?>
                 <div class="col"><article class="card h-100 equipment-card is-<?= e($row['state']) ?>" aria-labelledby="unit-<?= e($id) ?>">
-                    <?php equipment_picture($row['photo'], $unit['model_name'], $index < 6) ?>
-                    <div class="equipment-body">
-                        <div class="equipment-status"><?= $row['badge'] ?></div>
-                        <h3 id="unit-<?= e($id) ?>"><?= e($unit['model_name']) ?></h3>
-                        <p class="equipment-tag"><span class="ref"><?= e($unit['asset_tag']) ?></span></p>
-                        <?php if ($row['reason'] !== ''): ?><p class="equipment-reason"><?= e($row['reason']) ?></p><?php endif ?>
-                        <div class="equipment-actions">
+                    <?php borrowing_photo($row['photo'], $unit['model_name'], $index < 6, 'card-img-top border-bottom') ?>
+                    <div class="card-body d-flex flex-column">
+                        <div class="mb-2"><?= $row['badge'] ?></div>
+                        <h3 class="card-title" id="unit-<?= e($id) ?>"><?= e($unit['model_name']) ?></h3>
+                        <p class="card-text"><span class="ref"><?= e($unit['asset_tag']) ?></span></p>
+                        <?php if ($row['reason'] !== ''): ?><p class="small mt-2 <?= $row['state'] === 'unavailable' ? 'text-danger' : 'text-body-secondary' ?>"><?= e($row['reason']) ?></p><?php endif ?>
+                        <div class="d-grid gap-2 mt-auto pt-3 d-print-none">
                             <?php if ($row['selectable']): ?>
-                                <label class="select-toggle">
-                                    <input type="checkbox" form="borrow-form" name="equipment_ids[]" value="<?= e($id) ?>"
+                                <div class="d-grid position-relative select-toggle">
+                                    <input class="btn-check" type="checkbox" id="select-<?= e($id) ?>" form="borrow-form" name="equipment_ids[]" value="<?= e($id) ?>"
                                         data-name="<?= e($unit['model_name']) ?>" data-tag="<?= e($unit['asset_tag']) ?>"
                                         <?= in_array($id, $posted, true) ? 'checked' : '' ?>>
-                                    <span class="select-box" aria-hidden="true"><?= icon('check', 15) ?></span>
-                                    <span><span class="select-off">Select</span><span class="select-on">Selected</span><span class="visually-hidden"> <?= e($unit['model_name'] . ', ' . $unit['asset_tag']) ?></span></span>
-                                </label>
+                                    <label class="btn btn-outline-primary justify-content-start" for="select-<?= e($id) ?>"><span class="select-box" aria-hidden="true"><?= icon('check', 15) ?></span>
+                                        <span><span class="select-off">Select</span><span class="select-on">Selected</span><span class="visually-hidden"> <?= e($unit['model_name'] . ', ' . $unit['asset_tag']) ?></span></span></label>
+                                </div>
                             <?php elseif (!$staff && $row['state'] === 'unavailable'): ?>
-                                <label class="select-toggle is-disabled">
-                                    <input type="checkbox" disabled aria-describedby="unit-<?= e($id) ?>-reason">
-                                    <span class="select-box" aria-hidden="true"></span>
-                                    <span>Not selectable<span class="visually-hidden" id="unit-<?= e($id) ?>-reason">: <?= e($row['reason']) ?></span></span>
-                                </label>
+                                <div class="d-grid position-relative select-toggle">
+                                    <input class="btn-check" type="checkbox" id="select-<?= e($id) ?>" disabled aria-describedby="unit-<?= e($id) ?>-reason">
+                                    <label class="btn btn-outline-secondary justify-content-start" for="select-<?= e($id) ?>"><span class="select-box" aria-hidden="true"></span>
+                                        <span>Not selectable<span class="visually-hidden" id="unit-<?= e($id) ?>-reason">: <?= e($row['reason']) ?></span></span></label>
+                                </div>
                             <?php endif ?>
                             <?php if ($unit['qr_reference']): ?>
-                                <a class="btn btn-outline-primary details-button" data-dialog="details-<?= e($id) ?>"
+                                <a class="btn btn-outline-primary" data-dialog="details-<?= e($id) ?>"
                                     href="<?= e(page_url('equipment', ['reference' => $unit['qr_reference']])) ?>">Equipment details</a>
                             <?php else: ?>
-                                <button type="button" class="btn btn-outline-primary details-button" data-dialog="details-<?= e($id) ?>">Equipment details</button>
+                                <button type="button" class="btn btn-outline-primary" data-dialog="details-<?= e($id) ?>">Equipment details</button>
                             <?php endif ?>
                         </div>
                     </div>
                     <dialog class="equipment-dialog" id="details-<?= e($id) ?>" aria-labelledby="details-<?= e($id) ?>-title">
-                        <div class="dialog-head">
-                            <h2 id="details-<?= e($id) ?>-title">Equipment details</h2>
-                            <button type="button" class="icon-button dialog-close" aria-label="Close equipment details"><?= icon('close', 20) ?></button>
+                        <div class="modal-header sticky-top bg-white">
+                            <h2 class="modal-title" id="details-<?= e($id) ?>-title">Equipment details</h2>
+                            <button type="button" class="btn-close ms-auto my-0 me-0 dialog-close" aria-label="Close equipment details"></button>
                         </div>
-                        <?php require __DIR__ . '/equipment_detail.php' ?>
+                        <div class="modal-body"><?php require __DIR__ . '/equipment_detail.php' ?></div>
                     </dialog>
                 </article></div>
             <?php endforeach ?>
@@ -188,11 +189,12 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
 
     <?php if (!$staff && $canSelect): ?>
         <?php $search = array_intersect_key($_GET, array_flip(['q', 'category', 'lab', 'start', 'end'])); ?>
-        <section class="section-block card card-body form-panel request-panel" id="request-panel" aria-labelledby="request-heading">
-            <h2 id="request-heading"><?= step_number(3) ?> Review and send your request</h2>
+        <div class="row mt-4"><div class="col-lg-9 col-xl-8">
+        <section class="card" id="request-panel" aria-labelledby="request-heading"><div class="card-body p-md-4">
+            <h2 class="mb-2" id="request-heading"><?= step_number(3) ?> Review and send your request</h2>
             <?php if ($canRequest): ?>
-                <p class="request-dates"><?= icon('calendar', 17) ?> <?= e(date_label($slot[0])) ?> to <?= e(date_label($slot[1])) ?></p>
-                <div class="selection-summary" hidden><p class="selection-count"></p><ul class="selection-list"></ul></div>
+                <p class="d-flex align-items-center gap-2 text-body-secondary"><?= icon('calendar', 17) ?> <?= e(date_label($slot[0])) ?> to <?= e(date_label($slot[1])) ?></p>
+                <div class="selection-summary border rounded bg-body-tertiary p-3 mt-3" hidden><p class="selection-count fw-semibold"></p><ul class="selection-list list-unstyled d-flex flex-wrap gap-2 mt-2 mb-0"></ul></div>
                 <form method="post" id="borrow-form" action="<?= e(page_url('equipment', $search)) ?>" class="mt-3" data-once
                     data-confirm="" data-confirm-title="Review your borrowing request" data-confirm-action="Confirm request" data-confirm-back="Make changes"
                     data-period="<?= e(date_label($slot[0]) . ' to ' . date_label($slot[1])) ?>">
@@ -206,14 +208,15 @@ page_heading($staff ? 'Equipment inventory' : 'Equipment borrowing',
                     <button type="submit" class="btn btn-primary">Review request</button>
                 </form>
             <?php elseif ($slot): ?>
-                <p class="request-hint"><?= icon('alert', 17) ?> None of the listed units are free for these dates. Try other pickup and return times.</p>
+                <p class="d-flex gap-2 text-body-secondary"><?= icon('alert', 17) ?> None of the listed units are free for these dates. Try other pickup and return times.</p>
             <?php else: ?>
-                <p class="request-hint"><?= icon('calendar', 17) ?> Choose pickup and return times above to confirm availability, then submit your request here.</p>
-                <div class="selection-summary" hidden><p class="selection-count"></p><ul class="selection-list"></ul></div>
+                <p class="d-flex gap-2 text-body-secondary"><?= icon('calendar', 17) ?> Choose pickup and return times above to confirm availability, then submit your request here.</p>
+                <div class="selection-summary border rounded bg-body-tertiary p-3 mt-3" hidden><p class="selection-count fw-semibold"></p><ul class="selection-list list-unstyled d-flex flex-wrap gap-2 mt-2 mb-0"></ul></div>
             <?php endif ?>
-        </section>
-        <div class="selection-bar" hidden>
-            <p><strong class="selection-total">0</strong> <span class="selection-noun">units selected</span></p>
+        </div></section>
+        </div></div>
+        <div class="selection-bar position-sticky z-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 p-3 rounded-3 shadow text-white d-print-none" hidden>
+            <p class="ps-1"><strong class="selection-total">0</strong> <span class="selection-noun">units selected</span></p>
             <a class="btn" href="#request-panel"><?= $canRequest ? 'Review request' : 'Choose dates' ?></a>
         </div>
     <?php endif ?>

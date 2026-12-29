@@ -174,14 +174,14 @@ function expect(bool $condition, string $message): void
 function status_is(array $response, int $status, string $what): void
 {
     $flash = '';
-    if (preg_match('/class="notice notice-error"[^>]*>(?:<svg.*?<\/svg>)?\s*(?:<span>)?([^<]+)/s', $response['body'], $m)) {
+    if (preg_match('/class="(?:notice notice-error|alert alert-danger)"[^>]*>(?:<svg.*?<\/svg>)?\s*(?:<span>)?([^<]+)/s', $response['body'], $m)) {
         $flash = ' (page says: ' . trim($m[1]) . ')';
     }
     expect($response['status'] === $status, "$what: expected HTTP $status, got {$response['status']}$flash");
 }
 function page_error(array $response): string
 {
-    return preg_match('/notice notice-error"[^>]*>.*?<span>([^<]+)<\/span>/s', $response['body'], $m) ? trim($m[1]) : '';
+    return preg_match('/(?:notice notice-error|alert alert-danger)"[^>]*>.*?<span>([^<]+)<\/span>/s', $response['body'], $m) ? trim($m[1]) : '';
 }
 function slot(int $daysAhead, int $hours = 4, int $startHour = 9): array
 {

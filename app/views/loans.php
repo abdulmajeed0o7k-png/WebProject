@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/borrowing_tabs.php';
+
 // Module 3 borrowing records (FR302-FR306). Students see only their own requests; technical staff use this page as
 // the borrowing desk: find a record by its reference (typed, or opened from the student's QR code), check it out,
 // and inspect returns. Every action posts to app/modules/borrowing.php, which re-checks the rules.
@@ -35,13 +37,13 @@ $eventNames = ['CREATE_REQUEST' => 'Request submitted', 'UPDATE_PURPOSE' => 'Pur
     'RETURN_INSPECTION' => 'Return inspected', 'CANCEL_REQUEST' => 'Request cancelled'];
 $local = fn (?string $date): string => $date ? date('Y-m-d\TH:i', strtotime($date)) : '';
 
-page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
+module1_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
     $staff ? 'Find a borrowing record by its reference or QR code to record checkout and returns, or search all records.'
         : 'Track each request from submission to return. Open a reference to show its QR code at the borrowing desk.',
     $staff ? page_url('inventory') : null, $staff ? 'Equipment inventory' : null);
+if (!$staff) borrowing_tabs($page);
+module1_alerts($error, $message);
 ?>
-<?php if (!$staff) require __DIR__ . '/borrowing_tabs.php'; ?>
-<?php require __DIR__ . '/notice.php' ?>
 
 <?php if ($staff): ?>
     <form method="get" action="index.php" class="card mb-3" role="search" aria-labelledby="lookup-heading">
@@ -62,7 +64,7 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
 <?php endif ?>
 
 <?php if ($ref !== ''): ?>
-    <a class="text-link back-link" href="<?= e(page_url('loans')) ?>"><?= icon('chevron', 16) ?> <?= $staff ? 'All borrowing records' : 'All my requests' ?></a>
+    <a class="back-link align-self-start fw-semibold" href="<?= e(page_url('loans')) ?>"><?= icon('chevron', 16) ?> <?= $staff ? 'All borrowing records' : 'All my requests' ?></a>
     <?php if ($referenceError): ?>
         <div class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span><?= e($referenceError) ?></span></div>
     <?php elseif (!$rows): ?>
@@ -102,17 +104,15 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                     <button type="submit" class="btn btn-outline-primary flex-fill">Search</button>
                 </div>
             </div>
-            <?php if ($filtering): ?><p class="form-text mb-0"><a class="text-link" href="<?= e(page_url('loans')) ?>">Clear search</a></p><?php endif ?>
+            <?php if ($filtering): ?><p class="form-text"><a class="fw-semibold" href="<?= e(page_url('loans')) ?>">Clear search</a></p><?php endif ?>
         </div>
     </form>
     <?php if ($filters['error']): ?><div class="alert alert-danger" role="alert"><?= icon('alert', 18) ?><span><?= e($filters['error']) ?></span></div><?php endif ?>
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <p class="text-body-secondary mb-0" role="status"><?= e($totalRequests . ' ' . ($totalRequests === 1 ? 'request' : 'requests')
+    <p class="text-body-secondary mb-3" role="status"><?= e($totalRequests . ' ' . ($totalRequests === 1 ? 'request' : 'requests')
             . ($filtering ? ' match your search' : ($staff ? ' on record' : ' in your history'))
             . ($totalRequests > $shownLimit ? '; showing the latest ' . $shownLimit . '. Narrow the search to see others.' : '.')) ?></p>
-    </div>
     <?php if (!$requests): ?>
-        <div class="card"><?php empty_state($filtering ? 'No borrowing requests match your search. Try another keyword, status or date.'
+        <div class="card"><?php borrowing_empty($filtering ? 'No borrowing requests match your search. Try another keyword, status or date.'
             : ($staff ? 'No borrowing requests have been made yet.' : 'You have not requested any equipment yet.')); ?></div>
     <?php endif ?>
 <?php endif ?>
@@ -126,14 +126,14 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
     $history = $detail ? borrowing_history((int) $id) : [];
     $revision = $detail ? array_values(array_filter($history, fn (array $event): bool => $event['action'] === 'CHECKOUT' && str_contains($event['description'], 'revised from'))) : [];
     ?>
-    <article class="card loan-record mb-3" aria-labelledby="record-<?= e($id) ?>">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-start gap-2">
-            <div class="min-w-0">
-                <h2 class="h5 mb-1" id="record-<?= e($id) ?>">
+    <article class="card mb-3" aria-labelledby="record-<?= e($id) ?>">
+        <div class="card-header bg-white border-0 pt-3 d-flex flex-wrap justify-content-between align-items-start gap-2">
+            <div class="text-break">
+                <h2 class="card-title mb-1" id="record-<?= e($id) ?>">
                     <?php if ($detail): ?><span class="ref"><?= e($request['qr_reference']) ?></span>
-                    <?php else: ?><a class="text-link ref" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>"><?= e($request['qr_reference']) ?></a><?php endif ?>
+                    <?php else: ?><a class="ref fw-semibold" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>"><?= e($request['qr_reference']) ?></a><?php endif ?>
                 </h2>
-                <p class="text-body-secondary small mb-0">
+                <p class="text-body-secondary small">
                     <?php if ($staff): ?><strong class="text-body"><?= e($request['full_name']) ?></strong> (<?= e($request['university_id']) ?>) · <?php endif ?>
                     Requested <?= e(date_label($request['created_at'])) ?>
                 </p>
@@ -146,32 +146,41 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
         <div class="card-body">
             <div class="row g-4">
                 <div class="<?= $detail && !$staff && $request['status'] !== 'CANCELLED' ? 'col-lg-8' : 'col-12' ?>">
-                    <dl class="record-meta mt-0">
-                        <div><dt>Purpose</dt><dd><?= e($request['purpose']) ?></dd></div>
-                        <div><dt><?= $request['status'] === 'CONFIRMED' ? 'Requested period' : 'Borrowing period' ?></dt>
-                            <dd><?= e(date_label($request['requested_start_at'])) ?> to <?= e(date_label($request['requested_end_at'])) ?></dd></div>
-                        <div><dt>Units</dt><dd><?= e(count($items)) ?></dd></div>
-                        <?php if ($request['cancelled_at']): ?><div><dt>Cancelled</dt><dd><?= e(date_label($request['cancelled_at'])) ?></dd></div><?php endif ?>
-                    </dl>
+                    <?php
+                    $facts = [
+                        'Purpose' => e($request['purpose']),
+                        $request['status'] === 'CONFIRMED' ? 'Requested period' : 'Borrowing period' => e(date_label($request['requested_start_at']) . ' to ' . date_label($request['requested_end_at'])),
+                        'Units' => e(count($items)),
+                    ];
+                    if ($request['cancelled_at']) $facts['Cancelled'] = e(date_label($request['cancelled_at']));
+                    module1_details($facts);
+                    ?>
                     <?php if ($revision && !$staff): ?>
-                        <div class="alert alert-info mb-0" role="status"><?= icon('calendar', 18) ?><span>Your return deadline was revised at checkout,
+                        <div class="alert alert-info mt-3 mb-0" role="status"><?= icon('calendar', 18) ?><span>Your return deadline was revised at checkout,
                             with your agreement at the desk, to <strong><?= e(date_label($request['requested_end_at'])) ?></strong>.</span></div>
                     <?php endif ?>
                     <?php foreach ($unserviceable as $item): ?>
-                        <div class="alert alert-warning mb-0 mt-2" role="status"><?= icon('alert', 18) ?><span><span class="ref"><?= e($item['asset_tag']) ?></span>
+                        <div class="alert alert-warning mt-3 mb-0" role="status"><?= icon('alert', 18) ?><span><span class="ref"><?= e($item['asset_tag']) ?></span>
                             is now <?= e(strtolower(label($item['service_status'] !== 'SERVICEABLE' ? $item['service_status'] : $item['approval_status']))) ?>,
                             so it cannot be checked out. <?= $staff ? 'Ask the student to cancel and request another unit.' : 'Cancel this request and request another unit.' ?></span></div>
                     <?php endforeach ?>
                 </div>
                 <?php if ($detail && !$staff && $request['status'] !== 'CANCELLED'): ?>
                     <div class="col-lg-4 d-flex justify-content-center">
-                        <?php qr_code(page_url('loans', ['reference' => $request['qr_reference']]), $request['qr_reference'],
-                            $request['status'] === 'CONFIRMED' ? 'Show this at the borrowing desk to collect your equipment.' : 'Borrowing record QR reference'); ?>
+                        <?php // qr.js draws the code and looks for "qr-card". ?>
+                        <figure class="qr-card d-flex flex-column align-items-center gap-3 text-center">
+                            <canvas class="img-fluid border rounded" data-qr="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>" hidden
+                                role="img" aria-label="<?= e('QR code for ' . $request['qr_reference']) ?>"></canvas>
+                            <figcaption class="figure-caption"><strong class="d-block fs-5 text-body font-monospace text-break"><?= e($request['qr_reference']) ?></strong>
+                                <span><?= $request['status'] === 'CONFIRMED' ? 'Show this at the borrowing desk to collect your equipment.' : 'Borrowing record QR reference' ?></span></figcaption>
+                            <button type="button" class="btn btn-outline-primary btn-sm" data-qr-download="<?= e($request['qr_reference']) ?>" hidden>Download QR code</button>
+                        </figure>
+                        <script type="module" src="assets/qr.js"></script>
                     </div>
                 <?php endif ?>
             </div>
         </div>
-        <div class="table-wrap border-top">
+        <div class="table-responsive table-wrap border-top">
             <table class="table table-hover align-middle">
                 <caption class="visually-hidden">Equipment units in <?= e($request['qr_reference']) ?></caption>
                 <thead><tr><th scope="col">Unit</th><th scope="col">Picked up</th><th scope="col">Return by</th><th scope="col">Returned</th><th scope="col">Condition</th></tr></thead>
@@ -196,27 +205,27 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
         </div>
 
         <?php if (!$detail): ?>
-            <div class="card-footer bg-transparent d-flex flex-wrap gap-2">
-                <a class="btn btn-outline-primary btn-sm open-record" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>">
+            <div class="card-footer bg-transparent">
+                <a class="btn btn-outline-primary btn-sm" href="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>">
                     <?= $staff && in_array($request['status'], ['CONFIRMED', 'ACTIVE'], true) ? 'Open at the desk' : 'Open record' ?><?= icon('chevron', 16) ?></a>
             </div>
         <?php elseif ($staff && $request['status'] === 'CONFIRMED'): ?>
-            <div class="card-footer staff-actions">
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form" data-checkout data-once
+            <div class="card-footer py-3 d-grid gap-3 staff-actions">
+                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3" data-checkout data-once
                     data-confirm="Record that the student has collected these units? The return deadline cannot be changed afterwards."
                     data-confirm-title="Record checkout" data-confirm-action="Record checkout">
                     <?php csrf_field() ?><input type="hidden" name="action" value="checkout">
                     <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
                     <h3 class="h6">Check out equipment</h3>
                     <fieldset class="mb-3">
-                        <legend class="form-label"><?= step_number(1) ?> Check the student card and each unit</legend>
-                        <div class="form-check">
+                        <legend class="form-label fw-semibold text-body d-flex align-items-center gap-2"><?= step_number(1) ?> Check the student card and each unit</legend>
+                        <div class="form-check mb-2">
                             <input class="form-check-input" type="checkbox" id="identity-<?= e($id) ?>" name="identity_checked" value="1">
                             <label class="form-check-label" for="identity-<?= e($id) ?>">The student card matches <strong><?= e($request['full_name']) ?></strong>
                                 (<?= e($request['university_id']) ?>)</label>
                         </div>
                         <?php foreach ($items as $item): ?>
-                            <div class="form-check">
+                            <div class="form-check mb-2">
                                 <input class="form-check-input verify-unit" type="checkbox" id="verify-<?= e($item['borrowing_item_id']) ?>"
                                     name="verified_items[]" value="<?= e($item['borrowing_item_id']) ?>">
                                 <label class="form-check-label" for="verify-<?= e($item['borrowing_item_id']) ?>"><?= e($item['model_name']) ?>:
@@ -228,7 +237,7 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                             <span class="form-text mt-0 verify-progress" aria-live="polite"></span>
                         </div>
                     </fieldset>
-                    <div class="row g-3">
+                    <div class="row g-3 mb-3">
                         <div class="col-md-6">
                             <label class="form-label" for="deadline-<?= e($id) ?>"><?= step_number(2) ?> Confirm the return deadline</label>
                             <input class="form-control" type="datetime-local" id="deadline-<?= e($id) ?>" name="expected_return" required
@@ -236,62 +245,63 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                             <p class="form-text">Requested by the student: <?= e(date_label($request['requested_end_at'])) ?>.</p>
                         </div>
                     </div>
-                    <div class="form-check deadline-agreement mb-3">
+                    <div class="form-check mb-3 deadline-agreement">
                         <input class="form-check-input" type="checkbox" id="agreed-<?= e($id) ?>" name="deadline_agreed" value="1">
                         <label class="form-check-label" for="agreed-<?= e($id) ?>">The student agreed in person to the revised deadline. It is recorded in the
                             history the student can see. Only needed if you changed the deadline.</label>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <button type="submit" class="btn btn-primary">Record checkout</button>
-                        <span class="form-text mt-0 ready-hint" data-ready-hint aria-live="polite"></span>
+                        <span class="form-text mt-0" data-ready-hint aria-live="polite"></span>
                     </div>
                 </form>
                 <details class="desk-form">
-                    <summary><?= icon('clock', 17) ?><span>Change the pickup time</span><?= icon('down', 17) ?></summary>
-                    <form method="post" action="<?= e(page_url('loans')) ?>" class="mt-3" data-once>
+                    <summary class="btn btn-outline-primary"><?= icon('clock', 17) ?><span>Change the pickup time</span><?= icon('down', 17) ?></summary>
+                    <form method="post" action="<?= e(page_url('loans')) ?>" class="card card-body mt-3" data-once>
                         <?php csrf_field() ?><input type="hidden" name="action" value="update_request">
                         <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
                         <div class="row g-3 align-items-end">
                             <div class="col-md-6"><label class="form-label" for="start-<?= e($id) ?>">Requested pickup</label>
                                 <input class="form-control" type="datetime-local" id="start-<?= e($id) ?>" name="start" required value="<?= e($local($request['requested_start_at'])) ?>"></div>
-                            <div class="col-md-auto"><button type="submit" class="btn btn-outline-primary">Save correction</button></div>
+                            <div class="col-md-auto d-grid"><button type="submit" class="btn btn-outline-primary">Save correction</button></div>
                         </div>
                         <p class="form-text">The purpose stays the student's own. Corrections are recorded in the record's history.</p>
                     </form>
                 </details>
             </div>
         <?php elseif ($staff && $request['status'] === 'ACTIVE' && $openItems): ?>
-            <div class="card-footer staff-actions">
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form" data-inspection data-once
+            <div class="card-footer py-3 d-grid gap-3 staff-actions">
+                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3" data-inspection data-once
                     data-confirm="Save the inspection for the selected items? Damaged or missing items are taken out of service and sent to penalty review."
                     data-confirm-title="Save return inspection" data-confirm-action="Save inspection">
                     <?php csrf_field() ?><input type="hidden" name="action" value="inspect_returns">
                     <input type="hidden" name="reference" value="<?= e($request['qr_reference']) ?>">
                     <h3 class="h6">Return and inspect equipment</h3>
-                    <ol class="step-list">
-                        <li>Tick each item being handed back, or found missing. Items you leave unticked stay on loan.</li>
-                        <li>Choose its condition. Damage or a missing item needs a note.</li>
-                        <li>Save the inspection.</li>
+                    <ol class="list-group list-group-flush mt-2 mb-3">
+                        <?php foreach (['Tick each item being handed back, or found missing. Items you leave unticked stay on loan.',
+                            'Choose its condition. Damage or a missing item needs a note.', 'Save the inspection.'] as $index => $step): ?>
+                            <li class="list-group-item d-flex gap-2 border-0 px-0 py-1 small text-body-secondary"><?= step_number($index + 1) ?><span><?= e($step) ?></span></li>
+                        <?php endforeach ?>
                     </ol>
-                    <div class="table-wrap">
-                        <table class="table align-middle inspection-table mb-3">
+                    <div class="table-responsive table-wrap mb-3">
+                        <table class="table align-middle inspection-table">
                             <caption class="visually-hidden">Items awaiting return inspection</caption>
                             <thead><tr>
-                                <th scope="col"><label class="select-all-label"><input class="form-check-input" type="checkbox" data-select-all><span>All</span></label></th>
+                                <th scope="col"><label class="d-inline-flex align-items-center gap-2 fw-semibold text-nowrap"><input class="form-check-input" type="checkbox" data-select-all><span>All</span></label></th>
                                 <th scope="col">Unit</th><th scope="col">Condition</th><th scope="col">Inspection note</th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($openItems as $item): $itemId = (int) $item['borrowing_item_id']; ?>
                                 <tr data-inspection-row>
-                                    <td><label class="select-all-label"><input class="form-check-input inspect-select" type="checkbox" id="pick-<?= e($itemId) ?>" name="items[<?= e($itemId) ?>][selected]" value="1"
+                                    <td><label class="d-inline-flex align-items-center gap-2 fw-semibold text-nowrap"><input class="form-check-input inspect-select" type="checkbox" id="pick-<?= e($itemId) ?>" name="items[<?= e($itemId) ?>][selected]" value="1"
                                         aria-label="<?= e('Returning ' . $item['model_name'] . ', ' . $item['asset_tag']) ?>"><span aria-hidden="true">Returning</span></label></td>
-                                    <td><label for="pick-<?= e($itemId) ?>"><strong><?= e($item['model_name']) ?></strong></label><small class="ref"><?= e($item['asset_tag']) ?></small>
+                                    <td><label class="text-body" for="pick-<?= e($itemId) ?>"><strong><?= e($item['model_name']) ?></strong></label><small class="ref"><?= e($item['asset_tag']) ?></small>
                                         <?php if ($item['expected_return_at'] < $now): ?><small class="text-danger">Late: due <?= e(date_label($item['expected_return_at'])) ?></small><?php endif ?></td>
                                     <td><select class="form-select form-select-sm" name="items[<?= e($itemId) ?>][condition]" aria-label="<?= e('Condition of ' . $item['asset_tag']) ?>">
                                             <option value="GOOD">Good</option><option value="MINOR_DAMAGE">Minor damage</option>
                                             <option value="SEVERE_DAMAGE">Severe damage</option><option value="MISSING">Missing</option></select>
                                         <small class="condition-hint" aria-live="polite"></small></td>
-                                    <td><input class="form-control form-control-sm" type="text" name="items[<?= e($itemId) ?>][note]" maxlength="1000"
+                                    <td><input class="form-control form-control-sm px-2" type="text" name="items[<?= e($itemId) ?>][note]" maxlength="1000"
                                         aria-label="<?= e('Inspection note for ' . $item['asset_tag']) ?>" placeholder="Optional note"></td>
                                 </tr>
                             <?php endforeach ?>
@@ -300,23 +310,23 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-3">
                         <button type="submit" class="btn btn-primary">Save inspection</button>
-                        <span class="form-text mt-0 ready-hint" data-ready-hint aria-live="polite"></span>
+                        <span class="form-text mt-0" data-ready-hint aria-live="polite"></span>
                     </div>
                 </form>
             </div>
         <?php elseif (!$staff && $request['status'] === 'CONFIRMED'): ?>
-            <div class="card-footer staff-actions">
+            <div class="card-footer py-3 d-grid gap-3 staff-actions">
                 <details class="desk-form">
-                    <summary><?= icon('list', 17) ?><span>Edit purpose</span><?= icon('down', 17) ?></summary>
-                    <form method="post" action="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>" class="mt-3" data-once>
+                    <summary class="btn btn-outline-primary"><?= icon('list', 17) ?><span>Edit purpose</span><?= icon('down', 17) ?></summary>
+                    <form method="post" action="<?= e(page_url('loans', ['reference' => $request['qr_reference']])) ?>" class="card card-body mt-3" data-once>
                         <?php csrf_field() ?><input type="hidden" name="action" value="update_purpose">
                         <input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
                         <label class="form-label" for="purpose-<?= e($id) ?>">Purpose</label>
                         <textarea class="form-control mb-3" id="purpose-<?= e($id) ?>" name="purpose" rows="2" maxlength="500" required><?= e($request['purpose']) ?></textarea>
-                        <button type="submit" class="btn btn-outline-primary">Save purpose</button>
+                        <button type="submit" class="btn btn-outline-primary align-self-start">Save purpose</button>
                     </form>
                 </details>
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form d-flex flex-wrap align-items-center justify-content-between gap-2" data-once
+                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" data-once
                     data-confirm="Cancel this request? The units are released for other students. The record stays in your history."
                     data-confirm-title="Cancel borrowing request" data-confirm-action="Cancel request" data-confirm-back="Keep request" data-confirm-danger>
                     <?php csrf_field() ?><input type="hidden" name="action" value="cancel"><input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
@@ -325,8 +335,8 @@ page_heading($staff ? 'Borrowing desk' : 'My borrowing requests',
                 </form>
             </div>
         <?php elseif (!$staff && $request['status'] === 'CANCELLED'): ?>
-            <div class="card-footer staff-actions">
-                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form d-flex flex-wrap align-items-center justify-content-between gap-2" data-once
+            <div class="card-footer py-3 d-grid gap-3 staff-actions">
+                <form method="post" action="<?= e(page_url('loans')) ?>" class="desk-form border rounded bg-white p-3 d-flex flex-wrap align-items-center justify-content-between gap-2" data-once
                     data-confirm="Permanently delete this cancelled request and its item records? This cannot be undone. The deletion itself stays in the audit log."
                     data-confirm-title="Delete cancelled request" data-confirm-action="Delete permanently" data-confirm-danger>
                     <?php csrf_field() ?><input type="hidden" name="action" value="delete_cancelled"><input type="hidden" name="borrowing_id" value="<?= e($id) ?>">
