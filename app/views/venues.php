@@ -14,13 +14,32 @@ $reasonForm = function (string $action, int $id, string $button, string $prompt,
         <div><button type="submit" class="btn <?= str_starts_with($action, 'delete') ? 'btn-outline-danger' : 'btn-outline-primary' ?>"><?= e($button) ?></button></div>
     </form>
 <?php };
+$statusField = function (string $current, string $help) use ($posted): void { ?>
+    <label class="form-label" for="status">Status</label>
+    <select class="form-select" id="status" name="status" aria-describedby="status-help">
+        <?php foreach (VENUE_STATUSES as $state => $name): ?><option value="<?= e($state) ?>" <?= $posted('status', $current) === $state ? 'selected' : '' ?>><?= e($name) ?></option><?php endforeach ?>
+    </select>
+    <p class="form-text" id="status-help"><?= e($help) ?></p>
+<?php };
+$labTable = function (array $labs): void { ?>
+    <div class="card table-responsive table-wrap">
+        <table class="table table-hover align-middle">
+            <thead><tr><th scope="col">Laboratory</th><th scope="col">Rooms</th><th scope="col">Workstations</th><th scope="col">Status</th><th scope="col">Record</th></tr></thead>
+            <tbody><?php foreach ($labs as $row): ?><tr>
+                <td><strong><?= e($row['lab_name']) ?></strong><small><?= e($row['location']) ?></small></td>
+                <td><?= e((int) $row['rooms']) ?></td><td><?= e((int) $row['workstations']) ?></td><td><?= badge($row['status']) ?></td>
+                <td><a class="text-link fw-semibold" href="<?= e(page_url('venues', ['lab' => $row['lab_id']])) ?>">Manage</a></td>
+            </tr><?php endforeach ?></tbody>
+        </table>
+    </div>
+<?php };
 $spaceTable = function (array $spaces): void { ?>
     <div class="card table-responsive table-wrap">
         <?php if (!$spaces) empty_state('No spaces have been added to this laboratory.'); ?>
         <?php if ($spaces): ?><table class="table table-hover align-middle">
             <thead><tr><th scope="col">Space</th><th scope="col">Type</th><th scope="col">Capacity</th><th scope="col">Status</th><th scope="col">Record</th></tr></thead>
             <tbody><?php foreach ($spaces as $row): ?><tr>
-                <td><strong><?= e($row['space_name']) ?></strong><?php if ($row['room_name']): ?><small>In <?= e($row['room_name']) ?></small><?php endif ?></td>
+                <td><strong><?= e($row['space_name']) ?></strong><?php if ($place = $row['place'] ?? $row['room_name']): ?><small>In <?= e($place) ?></small><?php endif ?></td>
                 <td><?= e(label($row['space_type'])) ?></td><td><?= e($row['capacity']) ?></td><td><?= badge($row['status']) ?></td>
                 <td><a class="text-link fw-semibold" href="<?= e(page_url('venues', ['space' => $row['space_id']])) ?>">Manage</a></td>
             </tr><?php endforeach ?></tbody>
@@ -28,8 +47,8 @@ $spaceTable = function (array $spaces): void { ?>
     </div>
 <?php };
 $tabs = function (string $current): void { ?>
-    <?php module1_tabs([page_url('venues') => 'Laboratories', page_url('venues', ['view' => 'closures']) => 'Closures', page_url('bookings') => 'Reservations'],
-        page_url('venues', $current === 'closures' ? ['view' => 'closures'] : []), 'Venue sections') ?>
+    <?php module1_tabs([page_url('venues') => 'Laboratories', page_url('venues', ['view' => 'closures']) => 'Closures', page_url('bookings') => 'Reservations',
+        page_url('venues', ['view' => 'archived']) => 'Archived'], page_url('venues', $current === 'labs' ? [] : ['view' => $current]), 'Venue sections') ?>
 <?php };
 ?>
 <?php if ($view === 'closures' || $closureId || $view === 'new-closure'): ?>
@@ -136,7 +155,7 @@ $tabs = function (string $current): void { ?>
     <?php endif ?>
 <?php elseif ($spaceId): ?>
     <?php
-    $space = query('SELECT s.*, l.lab_name, l.status AS lab_status, room.space_name AS room_name FROM lab_spaces s JOIN labs l USING (lab_id)
+    $space = query('SELECT s.*, l.lab_name, l.status AS lab_status, room.space_name AS room_name, room.status AS room_status FROM lab_spaces s JOIN labs l USING (lab_id)
         LEFT JOIN lab_spaces room ON room.space_id = s.parent_room_id WHERE s.space_id = ?', [$spaceId])->fetch();
     if (!$space) {
         throw new HttpError('This space could not be found.', 404);
@@ -152,25 +171,24 @@ $tabs = function (string $current): void { ?>
             <?php module1_details(['Laboratory' => e($space['lab_name'])]
                 + ($space['room_name'] ? ['Parent room' => e($space['room_name'])] : [])
                 + ['Capacity' => e($space['capacity']), 'Upcoming bookings' => e(upcoming_space_bookings([$spaceId]))]) ?>
-            <?php if ($space['status'] === 'ACTIVE'): ?>
-                <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
-                    <?php csrf_field() ?><input type="hidden" name="action" value="update_space"><input type="hidden" name="id" value="<?= e($spaceId) ?>">
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6"><label class="form-label" for="space_name"><?= e($kind) ?> name</label><input class="form-control" id="space_name" name="space_name" maxlength="100" required value="<?= e($posted('space_name', $space['space_name'])) ?>"></div>
-                        <div class="col-md-6"><label class="form-label" for="capacity">Capacity</label><input class="form-control" type="number" id="capacity" name="capacity" min="1" max="1000" required value="<?= e($posted('capacity', (string) $space['capacity'])) ?>"></div>
-                    </div>
-                    <div><button type="submit" class="btn btn-primary">Save <?= e(strtolower($kind)) ?></button></div>
-                </form>
+            <?php if ($space['lab_status'] !== 'ACTIVE' || ($space['room_status'] ?? 'ACTIVE') !== 'ACTIVE'): ?>
+                <p class="alert alert-warning mt-3 mb-0">This <?= e(strtolower($kind)) ?> cannot be booked while its <?= $space['lab_status'] !== 'ACTIVE' ? 'laboratory' : 'room' ?> is inactive.</p>
             <?php endif ?>
+            <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
+                <?php csrf_field() ?><input type="hidden" name="action" value="update_space"><input type="hidden" name="id" value="<?= e($spaceId) ?>">
+                <div class="row g-3">
+                    <div class="col-md-6"><label class="form-label" for="space_name"><?= e($kind) ?> name</label><input class="form-control" id="space_name" name="space_name" maxlength="100" required value="<?= e($posted('space_name', $space['space_name'])) ?>"></div>
+                    <div class="col-md-6"><label class="form-label" for="capacity">Capacity</label><input class="form-control" type="number" id="capacity" name="capacity" min="1" max="1000" required value="<?= e($posted('capacity', (string) $space['capacity'])) ?>"></div>
+                    <div class="col-12"><?php $statusField($space['status'], $kind === 'Room' ? 'An inactive room and its workstations cannot be booked. Their history is kept.'
+                        : 'An inactive workstation cannot be booked. Its history is kept.') ?></div>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Save <?= e(strtolower($kind)) ?></button></div>
+            </form>
         </div></section>
-        <?php if ($space['status'] === 'ACTIVE'): ?>
-            <section class="col"><div class="card card-body h-100 p-md-4"><h2>Archive <?= e(strtolower($kind)) ?></h2>
-                <p><?= $kind === 'Room' ? 'Archiving the room also archives its workstations.' : 'Only this workstation is archived.' ?> Spaces with upcoming bookings must be closed first.</p>
-                <?php $reasonForm('archive_space', $spaceId, 'Archive ' . strtolower($kind), 'Reason for archiving', $target); ?>
-                <h3>Delete</h3><p class="form-text">A space with no bookings, closures or workstations can be removed permanently.</p>
-                <?php $reasonForm('delete_space', $spaceId, 'Delete unused ' . strtolower($kind), '', $target); ?>
-            </div></section>
-        <?php endif ?>
+        <section class="col"><div class="card card-body h-100 p-md-4"><h2>Delete <?= e(strtolower($kind)) ?></h2>
+            <p>A space with no bookings, closures or workstations can be removed permanently. Otherwise, set its status to Inactive.</p>
+            <?php $reasonForm('delete_space', $spaceId, 'Delete unused ' . strtolower($kind), '', $target); ?>
+        </div></section>
     </div>
     <?php if ($kind === 'Room'): ?>
         <?php $workstations = query('SELECT s.*, NULL AS room_name FROM lab_spaces s WHERE s.parent_room_id = ? ORDER BY s.status, s.space_name', [$spaceId])->fetchAll(); ?>
@@ -204,48 +222,49 @@ $tabs = function (string $current): void { ?>
     module1_heading($lab['lab_name'], $lab['location'], page_url('venues'), 'All laboratories');
     ?>
     <?php module1_alerts($error, $message) ?>
-    <div class="row row-cols-1 row-cols-lg-2 g-3">
-        <section class="col"><div class="card card-body h-100 p-md-4"><h2>Laboratory details <?= badge($lab['status']) ?></h2>
-            <?php if ($lab['status'] === 'ACTIVE'): ?>
-                <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
-                    <?php csrf_field() ?><input type="hidden" name="action" value="update_lab"><input type="hidden" name="id" value="<?= e($labId) ?>">
-                    <label class="form-label" for="lab_name">Laboratory name</label><input class="form-control" id="lab_name" name="lab_name" maxlength="100" required value="<?= e($posted('lab_name', $lab['lab_name'])) ?>">
-                    <div class="row g-3 mb-3"><div class="col-12"><label class="form-label" for="location">Location</label>
-                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location', $lab['location'])) ?>" placeholder="e.g. FK Building · Level 3 · Room 05"></div></div>
-                    <div><button type="submit" class="btn btn-primary">Save laboratory</button></div>
-                </form>
-            <?php else: ?><p>This laboratory is archived. Its spaces are not offered for booking and its records are kept.</p><?php endif ?>
+    <?php $addRoom = $lab['status'] === 'ACTIVE' && !$hasRoom; ?>
+    <div class="row g-3">
+        <section class="<?= $addRoom || !$spaces ? 'col-lg-6' : 'col-xl-9' ?>"><div class="card card-body h-100 p-md-4"><h2>Laboratory details <?= badge($lab['status']) ?></h2>
+            <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
+                <?php csrf_field() ?><input type="hidden" name="action" value="update_lab"><input type="hidden" name="id" value="<?= e($labId) ?>">
+                <div class="row g-3">
+                    <div class="col-12"><label class="form-label" for="lab_name">Laboratory name</label><input class="form-control" id="lab_name" name="lab_name" maxlength="100" required value="<?= e($posted('lab_name', $lab['lab_name'])) ?>"></div>
+                    <div class="col-12"><label class="form-label" for="location">Location</label>
+                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location', $lab['location'])) ?>" placeholder="e.g. FK Building · Level 3 · Room 05"></div>
+                    <div class="col-12"><?php $statusField($lab['status'], 'None of the spaces in an inactive laboratory can be booked. Its history is kept.') ?></div>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Save laboratory</button></div>
+            </form>
         </div></section>
-        <section class="col"><div class="card card-body h-100 p-md-4">
-            <?php if ($lab['status'] === 'ACTIVE' && !$hasRoom): ?>
-                <h2>Add the whole room</h2>
-                <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
-                    <?php csrf_field() ?><input type="hidden" name="action" value="create_room"><input type="hidden" name="id" value="<?= e($labId) ?>">
-                    <label class="form-label" for="room_name">Room name</label><input class="form-control" id="room_name" name="space_name" maxlength="100" required>
-                    <label class="form-label" for="room_capacity">Capacity</label><input class="form-control" type="number" id="room_capacity" name="capacity" min="1" max="1000" required>
-                    <div><button type="submit" class="btn btn-primary">Add room</button></div>
-                </form>
-            <?php endif ?>
-            <?php if ($lab['status'] === 'ACTIVE'): ?>
-                <h2>Archive laboratory</h2><p>Archiving needs no upcoming bookings and no current equipment based in this laboratory.</p>
-                <?php $reasonForm('archive_lab', $labId, 'Archive laboratory', 'Reason for archiving', $target); ?>
-            <?php endif ?>
-            <?php if (!$spaces): ?><h3>Delete</h3><p class="form-text">A laboratory with no spaces or equipment can be removed permanently.</p>
-                <?php $reasonForm('delete_lab', $labId, 'Delete unused laboratory', '', $target); ?><?php endif ?>
-        </div></section>
+        <?php if ($addRoom || !$spaces): ?>
+            <section class="col-lg-6"><div class="card card-body h-100 p-md-4">
+                <?php if ($addRoom): ?>
+                    <h2>Add the whole room</h2>
+                    <form method="post" action="<?= e($target) ?>" class="stack-form mt-3">
+                        <?php csrf_field() ?><input type="hidden" name="action" value="create_room"><input type="hidden" name="id" value="<?= e($labId) ?>">
+                        <label class="form-label" for="room_name">Room name</label><input class="form-control" id="room_name" name="space_name" maxlength="100" required>
+                        <label class="form-label" for="room_capacity">Capacity</label><input class="form-control" type="number" id="room_capacity" name="capacity" min="1" max="1000" required>
+                        <div><button type="submit" class="btn btn-primary">Add room</button></div>
+                    </form>
+                <?php endif ?>
+                <?php if (!$spaces): ?><h3<?= $addRoom ? ' class="mt-4"' : '' ?>>Delete</h3><p class="form-text">A laboratory with no spaces or equipment can be removed permanently.</p>
+                    <?php $reasonForm('delete_lab', $labId, 'Delete unused laboratory', '', $target); ?><?php endif ?>
+            </div></section>
+        <?php endif ?>
     </div>
     <section class="mt-4 pt-2"><div class="d-flex justify-content-between align-items-center mb-2"><h2 class="mb-0">Spaces</h2><span><?= count($spaces) ?> spaces</span></div><?php $spaceTable($spaces) ?></section>
 <?php else: ?>
     <?php
+    $archived = $view === 'archived';
     $labs = query("SELECT l.*, SUM(s.space_type = 'ROOM' AND s.status = 'ACTIVE') AS rooms,
         SUM(s.space_type = 'WORKSTATION' AND s.status = 'ACTIVE') AS workstations
-        FROM labs l LEFT JOIN lab_spaces s USING (lab_id) GROUP BY l.lab_id ORDER BY l.status, l.lab_name")->fetchAll();
+        FROM labs l LEFT JOIN lab_spaces s USING (lab_id) WHERE l.status = ? GROUP BY l.lab_id ORDER BY l.lab_name", [$archived ? 'ARCHIVED' : 'ACTIVE'])->fetchAll();
     $creating = $view === 'new-lab';
     module1_heading('Labs and spaces', 'Create and maintain laboratories, their whole-room spaces and workstations.',
         $creating ? null : page_url('venues', ['view' => 'new-lab']), $creating ? null : 'Add laboratory', true);
     ?>
     <?php module1_alerts($error, $message) ?>
-    <?php $tabs('labs') ?>
+    <?php $tabs($archived ? 'archived' : 'labs') ?>
     <?php if ($creating): ?>
         <div class="row"><section class="col-xl-9"><div class="card card-body p-md-4"><h2>Add a laboratory</h2>
             <p>The laboratory and its whole-room space are created together.</p>
@@ -261,17 +280,16 @@ $tabs = function (string $current): void { ?>
                 <div class="d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">Create laboratory</button>
                     <a class="btn btn-outline-primary" href="<?= e(page_url('venues')) ?>">Cancel</a></div>
             </form></div></section></div>
+    <?php elseif ($archived): ?>
+        <?php $spaces = query("SELECT s.*, room.space_name AS room_name, CONCAT_WS(', ', room.space_name, l.lab_name) AS place
+            FROM lab_spaces s JOIN labs l USING (lab_id) LEFT JOIN lab_spaces room ON room.space_id = s.parent_room_id
+            WHERE s.status = 'ARCHIVED' ORDER BY l.lab_name, s.space_type, s.space_name")->fetchAll(); ?>
+        <p class="text-body-secondary mb-4">These cannot be booked, but their history is kept. To use one again, open Manage and set its status to Active.</p>
+        <section class="mb-4"><h2 class="mb-2">Laboratories</h2>
+            <?php $labs ? $labTable($labs) : empty_state('No laboratories are archived.'); ?></section>
+        <section><h2 class="mb-2">Rooms and workstations</h2>
+            <?php $spaces ? $spaceTable($spaces) : empty_state('No rooms or workstations are archived.'); ?></section>
     <?php else: ?>
-        <div class="card table-responsive table-wrap">
-            <?php if (!$labs) empty_state('No laboratories have been added.'); ?>
-            <?php if ($labs): ?><table class="table table-hover align-middle">
-                <thead><tr><th scope="col">Laboratory</th><th scope="col">Rooms</th><th scope="col">Workstations</th><th scope="col">Status</th><th scope="col">Record</th></tr></thead>
-                <tbody><?php foreach ($labs as $row): ?><tr>
-                    <td><strong><?= e($row['lab_name']) ?></strong><small><?= e($row['location']) ?></small></td>
-                    <td><?= e((int) $row['rooms']) ?></td><td><?= e((int) $row['workstations']) ?></td><td><?= badge($row['status']) ?></td>
-                    <td><a class="text-link fw-semibold" href="<?= e(page_url('venues', ['lab' => $row['lab_id']])) ?>">Manage</a></td>
-                </tr><?php endforeach ?></tbody>
-            </table><?php endif ?>
-        </div>
+        <?php $labs ? $labTable($labs) : empty_state('No active laboratories.'); ?>
     <?php endif ?>
 <?php endif ?>

@@ -144,6 +144,10 @@ function unit_action(array $staff, string $action, int $id): array
             $service = choice('service_status', UNIT_SERVICE_STATES);
             if ($service !== $unit['service_status']) {
                 assert_unit_free($id);
+                if ($unit['service_status'] === 'ARCHIVED'
+                    && !query("SELECT 1 FROM labs WHERE lab_id = ? AND status = 'ACTIVE'", [$fields[1]])->fetchColumn()) {
+                    throw new FormError('The home laboratory of this unit is inactive. Choose an active laboratory.');
+                }
             }
             // Units registered before this rule may still be unapproved, so saving one also gives it a QR reference.
             query("UPDATE equipment SET model_id = ?, lab_id = ?, asset_tag = ?, serial_number = ?, owner = ?, service_status = ?,

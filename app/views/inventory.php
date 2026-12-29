@@ -133,7 +133,8 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     module1_alerts($error, $message);
     $modelsLink = page_url('inventory', ['view' => 'models']);
     $newLink = page_url('inventory', ['view' => 'new-model']);
-    module1_tabs([page_url('inventory') => 'Units', $modelsLink => 'Models'] + ($manage ? [$newLink => 'Add model'] : []),
+    module1_tabs([page_url('inventory') => 'Units', $modelsLink => 'Models'] + ($manage ? [$newLink => 'Add model'] : [])
+        + [page_url('inventory', ['view' => 'archived']) => 'Archived'],
         $formOpen && !$model ? $newLink : $modelsLink, 'Inventory sections');
     ?>
     <?php if ($formOpen): ?>
@@ -197,7 +198,11 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
     <?php
     $where = [];
     $params = [];
-    if (in_array($service = input('service', $_GET), UNIT_SERVICE_STATES, true)) {
+    // Archived units have their own tab, so the main list shows only units in use.
+    $archived = $view === 'archived';
+    $states = array_diff(UNIT_SERVICE_STATES, ['ARCHIVED']);
+    $where[] = 'e.service_status ' . ($archived ? '=' : '<>') . " 'ARCHIVED'";
+    if (!$archived && in_array($service = input('service', $_GET), $states, true)) {
         $where[] = 'e.service_status = ?';
         $params[] = $service;
     }
@@ -206,29 +211,30 @@ $unitForm = function (?array $unit) use ($models, $modelState, $value): void {
         array_push($params, "%$search%", "%$search%", "%$search%");
     }
     $units = query('SELECT e.*, m.model_name, m.category, l.lab_name FROM equipment e JOIN equipment_models m USING (model_id)
-        JOIN labs l USING (lab_id) ' . ($where ? 'WHERE ' . implode(' AND ', $where) : '') . '
+        JOIN labs l USING (lab_id) WHERE ' . implode(' AND ', $where) . '
         ORDER BY e.qr_reference IS NULL DESC, e.asset_tag', $params)->fetchAll();
     module1_heading('Equipment inventory', 'Add, edit or delete physical units and keep their service status and QR tags current.',
         $manage ? page_url('inventory', ['view' => 'new-unit']) : null, $manage ? 'Add unit' : null, true);
     module1_alerts($error, $message);
+    $archivedLink = page_url('inventory', ['view' => 'archived']);
     module1_tabs([page_url('inventory') => 'Units', page_url('inventory', ['view' => 'models']) => 'Models',
-        page_url('asset') => 'Enter an equipment reference'], page_url('inventory'), 'Inventory sections');
+        page_url('asset') => 'Enter an equipment reference', $archivedLink => 'Archived'], $archived ? $archivedLink : page_url('inventory'), 'Inventory sections');
     ?>
     <form method="get" action="index.php" class="card card-body flex-grow-0 mb-3 d-print-none" role="search" aria-label="Search equipment units">
-        <input type="hidden" name="page" value="inventory">
+        <input type="hidden" name="page" value="inventory"><?php if ($archived): ?><input type="hidden" name="view" value="archived"><?php endif ?>
         <div class="row g-3 align-items-end">
             <div class="col-lg-6"><label class="form-label" for="q">Asset tag, model or serial</label>
                 <input class="form-control" id="q" name="q" maxlength="100" value="<?= e($search) ?>"></div>
-            <div class="col-sm-8 col-lg-4"><label class="form-label" for="service">Service condition</label>
+            <?php if (!$archived): ?><div class="col-sm-8 col-lg-4"><label class="form-label" for="service">Service condition</label>
                 <select class="form-select" id="service" name="service"><option value="">All</option>
-                    <?php foreach (UNIT_SERVICE_STATES as $state): ?><option value="<?= e($state) ?>" <?= $service === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?></select></div>
-            <div class="col-sm-4 col-lg-2"><button type="submit" class="btn btn-outline-primary w-100">Filter</button></div>
+                    <?php foreach ($states as $state): ?><option value="<?= e($state) ?>" <?= $service === $state ? 'selected' : '' ?>><?= e(label($state)) ?></option><?php endforeach ?></select></div><?php endif ?>
+            <div class="col-sm-4 col-lg-2"><button type="submit" class="btn btn-outline-primary w-100"><?= $archived ? 'Search' : 'Filter' ?></button></div>
         </div>
     </form>
     <section class="mt-2">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h2 class="mb-0">Physical units</h2><span class="text-body-secondary"><?= count($units) ?> results</span></div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h2 class="mb-0"><?= $archived ? 'Archived units' : 'Physical units' ?></h2><span class="text-body-secondary"><?= count($units) ?> results</span></div>
         <div class="card table-responsive table-wrap">
-            <?php if (!$units) empty_state('No equipment units match these filters.'); ?>
+            <?php if (!$units) empty_state($archived && $search === '' ? 'No units are archived.' : 'No equipment units match these filters.'); ?>
             <?php if ($units): ?><table class="table table-hover align-middle">
                 <thead><tr><th scope="col">Asset tag</th><th scope="col">Model</th><th scope="col">Home laboratory</th><th scope="col">Owner</th><th scope="col">Service</th><th scope="col">Record</th></tr></thead>
                 <tbody><?php foreach ($units as $row): ?><tr>
