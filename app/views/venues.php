@@ -211,7 +211,7 @@ $tabs = function (string $current): void { ?>
                     <?php csrf_field() ?><input type="hidden" name="action" value="update_lab"><input type="hidden" name="id" value="<?= e($labId) ?>">
                     <label class="form-label" for="lab_name">Laboratory name</label><input class="form-control" id="lab_name" name="lab_name" maxlength="100" required value="<?= e($posted('lab_name', $lab['lab_name'])) ?>">
                     <div class="row g-3 mb-3"><div class="col-12"><label class="form-label" for="location">Location</label>
-                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location', $lab['location'])) ?>" placeholder="e.g. FK Building · Level 3"></div></div>
+                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location', $lab['location'])) ?>" placeholder="e.g. FK Building · Level 3 · Room 05"></div></div>
                     <div><button type="submit" class="btn btn-primary">Save laboratory</button></div>
                 </form>
             <?php else: ?><p>This laboratory is archived. Its spaces are not offered for booking and its records are kept.</p><?php endif ?>
@@ -253,7 +253,7 @@ $tabs = function (string $current): void { ?>
                 <?php csrf_field() ?><input type="hidden" name="action" value="create_lab">
                 <label class="form-label" for="lab_name">Laboratory name</label><input class="form-control" id="lab_name" name="lab_name" maxlength="100" required value="<?= e($posted('lab_name')) ?>">
                 <div class="row g-3 mb-3"><div class="col-12"><label class="form-label" for="location">Location</label>
-                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location')) ?>" placeholder="e.g. FK Building · Level 3"></div></div>
+                        <input class="form-control" id="location" name="location" maxlength="150" required value="<?= e($posted('location')) ?>" placeholder="e.g. FK Building · Level 3 · Room 05"></div></div>
                 <div class="row g-3 mb-3">
                     <div class="col-md-6"><label class="form-label" for="space_name">Room name</label><input class="form-control" id="space_name" name="space_name" maxlength="100" required value="<?= e($posted('space_name')) ?>"></div>
                     <div class="col-md-6"><label class="form-label" for="capacity">Room capacity</label><input class="form-control" type="number" id="capacity" name="capacity" min="1" max="1000" required value="<?= e($posted('capacity')) ?>"></div>

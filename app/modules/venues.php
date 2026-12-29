@@ -53,14 +53,23 @@ function upcoming_space_bookings(array $spaceIds): int
         AND status IN ('CONFIRMED','CHECKED_IN') AND end_at > NOW()", $spaceIds)->fetchColumn();
 }
 
+// A location names one place, so two active laboratories cannot share it. An archived laboratory frees its place.
+function assert_free_location(string $location, int $labId): void
+{
+    if (query("SELECT 1 FROM labs WHERE location = ? AND lab_id <> ? AND status = 'ACTIVE' LIMIT 1", [$location, $labId])->fetchColumn()) {
+        throw new FormError('Another laboratory already uses this location. Add the room number, for example Level 3 · Room 05.');
+    }
+}
+
 function lab_action(array $admin, string $action, int $id): array
 {
     $actor = (int) $admin['user_id'];
     $name = fn (): string => field('lab_name', 'Laboratory name', 100);
-    $location = fn (): string => field('location', 'Location', 150);
+    $location = fn (): string => preg_replace('/\s+/u', ' ', field('location', 'Location', 150));
     if ($action === 'create_lab') {
         [$labName, $place, $roomName] = [$name(), $location(), field('space_name', 'Room name', 100)];
         $capacity = capacity_input('Room');
+        assert_free_location($place, 0);
         query('INSERT INTO labs (lab_name, location) VALUES (?, ?)', [$labName, $place]);
         $id = (int) db()->lastInsertId();
         query("INSERT INTO lab_spaces (lab_id, space_name, space_type, capacity) VALUES (?, ?, 'ROOM', ?)", [$id, $roomName, $capacity]);
@@ -75,6 +84,9 @@ function lab_action(array $admin, string $action, int $id): array
     $spaces = query('SELECT space_id FROM lab_spaces WHERE lab_id = ? ORDER BY space_id FOR UPDATE', [$id])->fetchAll(PDO::FETCH_COLUMN);
     if ($action === 'update_lab') {
         [$labName, $place] = [$name(), $location()];
+        if ($place !== $lab['location']) {
+            assert_free_location($place, $id);
+        }
         query('UPDATE labs SET lab_name = ?, location = ? WHERE lab_id = ?', [$labName, $place, $id]);
         audit($actor, 'labs', $id, 'UPDATE_LAB', sprintf('Changed %s (%s) to %s (%s).', $lab['lab_name'], $lab['location'], $labName, $place));
         return ['Laboratory details saved.', ['lab' => $id]];
