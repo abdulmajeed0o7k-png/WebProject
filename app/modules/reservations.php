@@ -3,6 +3,12 @@ declare(strict_types=1);
 
 const BOOKING_OWNER_CANCEL_NOTE = 'Cancelled by the account holder';
 
+// An Inactive room or workstation has a closure with no end date. SPACE_INACTIVE is true for a space "s" that is
+// inactive itself or whose room is inactive.
+const OPEN_ENDED = '9999-12-31 23:59:59';
+const SPACE_INACTIVE = "EXISTS (SELECT 1 FROM lab_closures off WHERE off.space_id IN (s.space_id, s.parent_room_id)
+    AND off.status = 'ACTIVE' AND off.end_at = '" . OPEN_ENDED . "')";
+
 // The status filters. "Missed" is only a label: a confirmed booking that ended with no check-in.
 const BOOKING_FILTERS = [
     'UPCOMING' => "b.status IN ('CONFIRMED','CHECKED_IN') AND b.end_at > NOW()",
@@ -110,7 +116,7 @@ function listed_spaces(array $filters = [], ?array $interval = null): array
     $sql = "SELECT s.*, l.lab_name, l.location FROM lab_spaces s JOIN labs l USING (lab_id)
         LEFT JOIN lab_spaces room ON s.parent_room_id = room.space_id
         WHERE s.status = 'ACTIVE' AND l.status = 'ACTIVE'
-        AND (room.space_id IS NULL OR room.status = 'ACTIVE')";
+        AND (room.space_id IS NULL OR room.status = 'ACTIVE') AND NOT " . SPACE_INACTIVE;
     $params = [];
     if ($lab = input('lab', $filters)) {
         $sql .= ' AND s.lab_id = ?';
@@ -130,9 +136,11 @@ function listed_spaces(array $filters = [], ?array $interval = null): array
 function space_available(array $space, array $interval, int $exclude = 0): bool
 {
     [$scope, $ids] = overlapping_space_scope($space);
+    // One inactive workstation does not stop people from booking the whole room.
     $clash = query("SELECT 1 FROM lab_closures c JOIN lab_spaces s USING (space_id)
-        WHERE $scope AND c.status = 'ACTIVE' AND c.start_at < ? AND c.end_at > ? LIMIT 1",
-        [...$ids, $interval[1], $interval[0]])->fetchColumn();
+        WHERE $scope AND c.status = 'ACTIVE' AND c.start_at < ? AND c.end_at > ?
+        AND (c.end_at <> ? OR s.space_id = ? OR s.space_type = 'ROOM') LIMIT 1",
+        [...$ids, $interval[1], $interval[0], OPEN_ENDED, $space['space_id']])->fetchColumn();
     if ($clash) {
         return false;
     }

@@ -112,7 +112,7 @@ function badge(string $status, ?string $text = null): string
         'PENDING', 'WARNING', 'MAINTENANCE', 'OPEN', 'ISSUED' => 'amber',
         'REJECTED', 'MISSING', 'REVOKED', 'OVERDUE', 'BORROWING', 'BORROWING_AND_BOOKING', 'ALL_LAB' => 'red',
         'CONFIRMED', 'CHECKED_IN', 'PENALIZED' => 'blue',
-        'VOID' => 'red',
+        'VOID', 'INACTIVE' => 'red',
         default => 'neutral',
     };
     return '<span class="badge badge-' . $class . '">' . e($text ?? label($status)) . '</span>';

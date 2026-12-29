@@ -7,8 +7,8 @@ const CLOSURE_CANCEL_NOTE = 'Cancelled by the Lab Administrator for a laboratory
 function manage_venues(array $admin): void
 {
     require_role($admin, ['LAB_ADMIN']);
-    $action = choice('action', ['create_lab', 'update_lab', 'delete_lab', 'create_room', 'create_workstation',
-        'update_space', 'delete_space', 'save_closure', 'cancel_closure', 'delete_closure']);
+    $action = choice('action', ['create_lab', 'update_lab', 'archive_lab', 'restore_lab', 'delete_lab', 'create_room', 'create_workstation',
+        'update_space', 'archive_space', 'restore_space', 'delete_space', 'save_closure', 'cancel_closure', 'delete_closure']);
     $needsId = $action !== 'create_lab' && ($action !== 'save_closure' || array_key_exists('id', $_POST));
     $id = $needsId ? filter_var(input('id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : 0;
     if ($id === false) {
@@ -61,15 +61,48 @@ function assert_free_location(string $location, int $labId): void
     }
 }
 
-// ACTIVE is offered for booking. ARCHIVED is shown as "Inactive (archived)": it is hidden from booking, keeps its
-// history and can be made active again.
-const VENUE_STATUSES = ['ACTIVE' => 'Active', 'ARCHIVED' => 'Inactive (archived)'];
+// Active can be booked. Inactive stays in the list but cannot be booked for now. Archived is separate: it has its own
+// button and tab, and is kept only for its history.
+const VENUE_STATUSES = ['ACTIVE' => 'Active', 'INACTIVE' => 'Inactive'];
+const INACTIVE_REASON = 'Set to Inactive';
 
 function assert_no_upcoming_bookings(array $spaceIds, string $kind): void
 {
     if ($count = upcoming_space_bookings($spaceIds)) {
-        throw new FormError("This $kind has $count upcoming booking(s). Schedule a closure to cancel them before making it inactive.");
+        throw new FormError("This $kind has $count upcoming booking(s). Schedule a closure to cancel them first.");
     }
+}
+
+function space_is_inactive(int $spaceId): bool
+{
+    return (bool) query("SELECT 1 FROM lab_closures WHERE space_id = ? AND status = 'ACTIVE' AND end_at = ? LIMIT 1", [$spaceId, OPEN_ENDED])->fetchColumn();
+}
+
+// Inactive starts a closure with no end date. Active ends it now. Returns whether the status changed.
+function set_space_inactive(int $spaceId, bool $inactive): bool
+{
+    if (space_is_inactive($spaceId) === $inactive) {
+        return false;
+    }
+    if ($inactive) {
+        query('INSERT INTO lab_closures (space_id, start_at, end_at, reason) VALUES (?, NOW(), ?, ?)', [$spaceId, OPEN_ENDED, INACTIVE_REASON]);
+    } else {
+        query("UPDATE lab_closures SET end_at = GREATEST(NOW(), start_at + INTERVAL 1 SECOND)
+            WHERE space_id = ? AND status = 'ACTIVE' AND end_at = ?", [$spaceId, OPEN_ENDED]);
+    }
+    return true;
+}
+
+// The badge for a room or workstation row that was read with SPACE_INACTIVE as "inactive".
+function space_status(array $space): string
+{
+    return $space['status'] === 'ARCHIVED' ? 'ARCHIVED' : ($space['inactive'] ? 'INACTIVE' : 'ACTIVE');
+}
+
+// A laboratory has one active whole room. Making that room inactive makes the laboratory inactive.
+function lab_room(int $labId): int
+{
+    return (int) query("SELECT space_id FROM lab_spaces WHERE lab_id = ? AND space_type = 'ROOM' AND status = 'ACTIVE' LIMIT 1", [$labId])->fetchColumn();
 }
 
 function lab_action(array $admin, string $action, int $id): array
@@ -95,29 +128,52 @@ function lab_action(array $admin, string $action, int $id): array
     $spaces = query('SELECT space_id FROM lab_spaces WHERE lab_id = ? ORDER BY space_id FOR UPDATE', [$id])->fetchAll(PDO::FETCH_COLUMN);
     if ($action === 'update_lab') {
         [$labName, $place] = [$name(), $location()];
-        $status = choice('status', array_keys(VENUE_STATUSES));
-        $changed = $status !== $lab['status'];
-        if ($status === 'ACTIVE' && ($changed || $place !== $lab['location'])) {
+        if ($lab['status'] === 'ARCHIVED') {
+            throw new FormError('This laboratory is archived. Restore it before changing it.');
+        }
+        if ($place !== $lab['location']) {
             assert_free_location($place, $id);
         }
-        if ($changed && $status === 'ARCHIVED') {
-            assert_no_upcoming_bookings(array_map('intval', $spaces), 'laboratory');
-            $units = (int) query("SELECT COUNT(*) FROM equipment WHERE lab_id = ? AND service_status <> 'ARCHIVED'", [$id])->fetchColumn();
-            if ($units) {
-                throw new FormError("$units equipment unit(s) still use this laboratory as their home. Move or archive them first.");
+        $changed = false;
+        if ($room = lab_room($id)) {
+            $inactive = choice('status', array_keys(VENUE_STATUSES)) === 'INACTIVE';
+            if ($inactive && !space_is_inactive($room)) {
+                assert_no_upcoming_bookings(array_map('intval', $spaces), 'laboratory');
             }
+            $changed = set_space_inactive($room, $inactive);
         }
-        query('UPDATE labs SET lab_name = ?, location = ?, status = ? WHERE lab_id = ?', [$labName, $place, $status, $id]);
-        audit($actor, 'labs', $id, $changed ? ($status === 'ACTIVE' ? 'RESTORE_LAB' : 'ARCHIVE_LAB') : 'UPDATE_LAB', sprintf('Changed %s (%s, %s) to %s (%s, %s).',
-            $lab['lab_name'], $lab['location'], strtolower($lab['status']), $labName, $place, strtolower($status)));
-        return [match (true) {
-            !$changed => 'Laboratory details saved.',
-            $status === 'ACTIVE' => 'Laboratory is active. Its active spaces can be booked again.',
-            default => 'Laboratory is inactive. Find it in the Archived tab.',
-        }, ['lab' => $id]];
+        query('UPDATE labs SET lab_name = ?, location = ? WHERE lab_id = ?', [$labName, $place, $id]);
+        audit($actor, 'labs', $id, 'UPDATE_LAB', sprintf('Changed %s (%s) to %s (%s).', $lab['lab_name'], $lab['location'], $labName, $place)
+            . ($changed ? ($inactive ? ' Set to Inactive.' : ' Set to Active.') : ''));
+        return [!$changed ? 'Laboratory details saved.' : ($inactive ? 'Laboratory is inactive. It cannot be booked for now.'
+            : 'Laboratory is active. It can be booked again.'), ['lab' => $id]];
+    }
+    if ($action === 'archive_lab') {
+        if ($lab['status'] === 'ARCHIVED') {
+            throw new FormError('This laboratory is already archived.');
+        }
+        assert_no_upcoming_bookings(array_map('intval', $spaces), 'laboratory');
+        $units = (int) query("SELECT COUNT(*) FROM equipment WHERE lab_id = ? AND service_status <> 'ARCHIVED'", [$id])->fetchColumn();
+        if ($units) {
+            throw new FormError("$units equipment unit(s) still use this laboratory as their home. Move or archive them first.");
+        }
+        $reason = field('reason', 'Archive reason', 255);
+        set_space_inactive(lab_room($id), false);
+        query("UPDATE labs SET status = 'ARCHIVED' WHERE lab_id = ?", [$id]);
+        audit($actor, 'labs', $id, 'ARCHIVE_LAB', 'Archived ' . $lab['lab_name'] . ': ' . $reason);
+        return ['Laboratory archived. Find it in the Archived tab.', ['lab' => $id]];
+    }
+    if ($action === 'restore_lab') {
+        if ($lab['status'] !== 'ARCHIVED') {
+            throw new FormError('This laboratory is not archived.');
+        }
+        assert_free_location($lab['location'], $id);
+        query("UPDATE labs SET status = 'ACTIVE' WHERE lab_id = ?", [$id]);
+        audit($actor, 'labs', $id, 'RESTORE_LAB', 'Restored ' . $lab['lab_name'] . '.');
+        return ['Laboratory restored. It is active again.', ['lab' => $id]];
     }
     if ($spaces || query('SELECT 1 FROM equipment WHERE lab_id = ? LIMIT 1', [$id])->fetchColumn()) {
-        throw new FormError('This laboratory still has spaces or equipment records. Set its status to Inactive instead.');
+        throw new FormError('This laboratory still has spaces or equipment records. Archive it instead.');
     }
     query('DELETE FROM labs WHERE lab_id = ?', [$id]);
     audit($actor, 'labs', $id, 'DELETE_LAB', 'Deleted unused laboratory ' . $lab['lab_name'] . '.');
@@ -134,7 +190,7 @@ function space_action(array $admin, string $action, int $id): array
         }
         // The venue rule in the proposal: one active whole-room space per laboratory.
         if (query("SELECT 1 FROM lab_spaces WHERE lab_id = ? AND space_type = 'ROOM' AND status = 'ACTIVE'", [$id])->fetchColumn()) {
-            throw new FormError('This laboratory already has an active room. Make it inactive before adding another.');
+            throw new FormError('This laboratory already has an active room. Archive it before adding another.');
         }
         $spaceName = field('space_name', 'Room name', 100);
         query("INSERT INTO lab_spaces (lab_id, space_name, space_type, capacity) VALUES (?, ?, 'ROOM', ?)", [$id, $spaceName, capacity_input('Room')]);
@@ -170,31 +226,48 @@ function space_action(array $admin, string $action, int $id): array
     if ($action === 'update_space') {
         $spaceName = field('space_name', $kind . ' name', 100);
         $capacity = capacity_input($kind);
-        $status = choice('status', array_keys(VENUE_STATUSES));
-        $changed = $status !== $space['status'];
-        if ($changed && $status === 'ARCHIVED') {
-            // The workstations of an inactive room are not offered either, so their bookings count too.
+        if ($space['status'] === 'ARCHIVED') {
+            throw new FormError('This space is archived. Restore it before changing it.');
+        }
+        $inactive = choice('status', array_keys(VENUE_STATUSES)) === 'INACTIVE';
+        if ($inactive && !space_is_inactive($id)) {
+            // The workstations of an inactive room cannot be used either, so their bookings count too.
             assert_no_upcoming_bookings([$id, ...$children], strtolower($kind));
         }
-        if ($changed && $status === 'ACTIVE' && $kind === 'Room'
-            && query("SELECT 1 FROM lab_spaces WHERE lab_id = ? AND space_type = 'ROOM' AND status = 'ACTIVE' LIMIT 1", [$space['lab_id']])->fetchColumn()) {
-            throw new FormError('This laboratory already has another active room. Make that room inactive first.');
+        $changed = set_space_inactive($id, $inactive);
+        query('UPDATE lab_spaces SET space_name = ?, capacity = ? WHERE space_id = ?', [$spaceName, $capacity, $id]);
+        audit($actor, 'lab_spaces', $id, 'UPDATE_SPACE', sprintf('Changed %s (capacity %d) to %s (capacity %d).',
+            $space['space_name'], $space['capacity'], $spaceName, $capacity) . ($changed ? ($inactive ? ' Set to Inactive.' : ' Set to Active.') : ''));
+        return [$kind . (!$changed ? ' details saved.' : ($inactive ? ' is inactive. It cannot be booked for now.' : ' is active. It can be booked again.')), ['space' => $id]];
+    }
+    if ($action === 'archive_space') {
+        if ($space['status'] === 'ARCHIVED') {
+            throw new FormError('This space is already archived.');
         }
-        query('UPDATE lab_spaces SET space_name = ?, capacity = ?, status = ? WHERE space_id = ?', [$spaceName, $capacity, $status, $id]);
-        audit($actor, 'lab_spaces', $id, $changed ? ($status === 'ACTIVE' ? 'RESTORE_SPACE' : 'ARCHIVE_SPACE') : 'UPDATE_SPACE', sprintf(
-            'Changed %s (capacity %d, %s) to %s (capacity %d, %s).', $space['space_name'], $space['capacity'],
-            strtolower($space['status']), $spaceName, $capacity, strtolower($status)));
-        return [$kind . match (true) {
-            !$changed => ' details saved.',
-            $status === 'ACTIVE' => ' is active again.',
-            default => ' is inactive. Find it in the Archived tab.',
-        }, ['space' => $id]];
+        assert_no_upcoming_bookings([$id, ...$children], strtolower($kind));
+        $reason = field('reason', 'Archive reason', 255);
+        set_space_inactive($id, false);
+        query("UPDATE lab_spaces SET status = 'ARCHIVED' WHERE space_id = ?", [$id]);
+        audit($actor, 'lab_spaces', $id, 'ARCHIVE_SPACE', 'Archived ' . $space['space_name'] . ': ' . $reason);
+        return [$kind . ' archived. Find it in the Archived tab.', ['space' => $id]];
     }
-    $used = query('SELECT (SELECT COUNT(*) FROM lab_bookings WHERE space_id = ?) + (SELECT COUNT(*) FROM lab_closures WHERE space_id = ?)',
-        [$id, $id])->fetchColumn();
+    if ($action === 'restore_space') {
+        if ($space['status'] !== 'ARCHIVED') {
+            throw new FormError('This space is not archived.');
+        }
+        if ($kind === 'Room' && lab_room((int) $space['lab_id'])) {
+            throw new FormError('This laboratory already has another active room. Archive that room first.');
+        }
+        query("UPDATE lab_spaces SET status = 'ACTIVE' WHERE space_id = ?", [$id]);
+        audit($actor, 'lab_spaces', $id, 'RESTORE_SPACE', 'Restored ' . $space['space_name'] . '.');
+        return [$kind . ' restored. It is active again.', ['space' => $id]];
+    }
+    $used = query('SELECT (SELECT COUNT(*) FROM lab_bookings WHERE space_id = ?) + (SELECT COUNT(*) FROM lab_closures WHERE space_id = ? AND reason <> ?)',
+        [$id, $id, INACTIVE_REASON])->fetchColumn();
     if ($used || $children) {
-        throw new FormError('This space has bookings, closures or workstations on record. Set its status to Inactive instead.');
+        throw new FormError('This space has bookings, closures or workstations on record. Archive it instead.');
     }
+    query('DELETE FROM lab_closures WHERE space_id = ?', [$id]);
     query('DELETE FROM lab_spaces WHERE space_id = ?', [$id]);
     audit($actor, 'lab_spaces', $id, 'DELETE_SPACE', 'Deleted unused ' . strtolower($kind) . ' ' . $space['space_name'] . '.');
     return ['Unused ' . strtolower($kind) . ' deleted.', ['lab' => $space['lab_id']]];
@@ -259,7 +332,7 @@ function closure_action(array $admin, string $action, int $id): array
     $closure = null;
     if ($id) {
         $closure = query('SELECT * FROM lab_closures WHERE closure_id = ? FOR UPDATE', [$id])->fetch();
-        if (!$closure) {
+        if (!$closure || $closure['end_at'] === OPEN_ENDED) {
             throw new HttpError('This closure could not be found.', 404);
         }
     }

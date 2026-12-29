@@ -170,7 +170,7 @@ $timeRule = 'A booking is on one day, from 30 minutes up to 8 hours.';
     <script defer src="assets/booking.js"></script>
     <?php if ($admin): ?>
         <?php $closures = query("SELECT c.*, s.space_name, l.lab_name FROM lab_closures c JOIN lab_spaces s USING (space_id)
-            JOIN labs l USING (lab_id) WHERE c.status = 'ACTIVE' AND c.end_at >= NOW() ORDER BY c.start_at")->fetchAll(); ?>
+            JOIN labs l USING (lab_id) WHERE c.status = 'ACTIVE' AND c.end_at >= NOW() AND c.end_at <> ? ORDER BY c.start_at", [OPEN_ENDED])->fetchAll(); ?>
         <section class="mt-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><h2 class="mb-0">Scheduled closures</h2>
             <a class="text-link fw-semibold" href="<?= e(page_url('venues', ['view' => 'closures'])) ?>">Manage closures</a></div>
             <div class="card table-responsive table-wrap">
