@@ -312,9 +312,30 @@ $penaltyTable = function (array $rows, bool $withActions, string $empty = 'There
             <form method="get" action="index.php" class="card card-body flex-grow-1 open-receipt">
                 <input type="hidden" name="page" value="penalties">
                 <h2 class="fs-6 fw-semibold mb-2">Open a receipt</h2>
-                <label class="form-label" for="receipt-reference">QR reference</label>
-                <input class="form-control font-monospace mb-3" id="receipt-reference" name="reference" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="PN-0123456789ABCDEF">
-                <div class="mt-auto"><button type="submit" class="btn btn-primary w-100">Open Receipt</button></div>
+                <?php
+                $receipts = [];
+                foreach ($rows as $row) {
+                    $group = match (true) {
+                        $row['status'] === 'VOID' => 'Voided',
+                        $row['status'] === 'PAID' => 'Paid',
+                        (float) $row['fine_amount'] > 0 => 'Not paid',
+                        default => 'No fine',
+                    };
+                    $receipts[$group][] = $row;
+                }
+                ?>
+                <?php if (!$receipts): ?>
+                    <p class="small text-body-secondary mb-0">You have no penalty receipts.</p>
+                <?php else: ?>
+                    <label class="form-label" for="receipt-reference">Choose a receipt</label>
+                    <select class="form-select mb-3" id="receipt-reference" name="reference" required><option value="">Select a receipt</option>
+                        <?php foreach (['Not paid', 'Paid', 'No fine', 'Voided'] as $group): if (empty($receipts[$group])) continue; ?>
+                            <optgroup label="<?= e($group) ?>"><?php foreach ($receipts[$group] as $row): ?>
+                                <option value="<?= e($row['qr_reference']) ?>"><?= e(money($row['fine_amount']) . ' · ' . label($row['violation_type']) . ' · ' . date_label($row['issued_at'], 'd M Y')) ?></option><?php endforeach ?>
+                            </optgroup>
+                        <?php endforeach ?></select>
+                    <div class="mt-auto"><button type="submit" class="btn btn-primary w-100">Open Receipt</button></div>
+                <?php endif ?>
             </form>
         </div>
     </div>
