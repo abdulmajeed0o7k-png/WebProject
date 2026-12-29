@@ -1,0 +1,7 @@
+.git
+.dev
+docs
+tests
+storage
+*.log
+app/config.local.php
