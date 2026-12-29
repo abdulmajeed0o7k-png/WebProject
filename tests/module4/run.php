@@ -522,14 +522,14 @@ check('D04', 'FR404', 'Exactly 80 points keeps the suspension and asks for facul
     $trail[] = $step('LATE_RETURN', ['BORROWING_AND_BOOKING', 'FACULTY_REVIEW'], 'late 3');
     return implode(' → ', $trail);
 });
-check('D05', 'FR404', 'Above 80 points revokes all laboratory privileges for the study duration', function () use ($step, $threshold, $pdo): string {
+check('D05', 'FR404', 'Above 80 points revokes all laboratory privileges for the study duration', function () use ($step, $threshold, $labAdmin, $pdo): string {
     $trail = $step('POLICY_BREACH', ['ALL_LAB'], 'policy 3');
     expect(value($pdo, "SELECT end_date FROM restrictions WHERE user_id = 941 AND status = 'ACTIVE' AND restriction_type = 'ALL_LAB'") === null, 'ALL_LAB has an end date');
-    // Check-in is refused too.
+    // The Lab Administrator cannot check this student in either.
     $pdo->exec("INSERT INTO lab_bookings (booking_id, user_id, space_id, start_at, end_at, purpose, qr_reference)
         VALUES (9411, 941, 709, NOW() - INTERVAL 10 MINUTE, NOW() + INTERVAL 1 HOUR, 'QA made before restriction', 'BK-QA4-9411')");
-    $threshold->get('bookings');
-    $checkIn = $threshold->post('bookings', ['action' => 'check_in', 'booking_id' => '9411']);
+    $labAdmin->get('bookings');
+    $checkIn = $labAdmin->post('bookings', ['action' => 'check_in', 'booking_id' => '9411']);
     status_is($checkIn, 422, 'Check-in at 95 points');
     $page = $threshold->get('penalties')['body'];
     expect(str_contains($page, 'All lab privileges restricted') && stat_value($page, 'Demerit points') === '95', 'The student page does not show the revocation and 95 points');

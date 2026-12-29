@@ -215,6 +215,7 @@ function save_booking(array $user): void
     redirect('bookings', ['reference' => $reference]);
 }
 
+// The person who booked can cancel. At the door, the Lab Administrator scans the QR code and checks them in and out.
 function update_booking_session(array $user): void
 {
     complete_ended_sessions();
@@ -223,6 +224,8 @@ function update_booking_session(array $user): void
         throw new FormError('Select a valid booking.');
     }
     $action = choice('action', ['cancel', 'check_in', 'check_out', 'delete_cancelled']);
+    $atDoor = in_array($action, ['check_in', 'check_out'], true);
+    require_role($user, $atDoor ? ['LAB_ADMIN'] : BOOKERS);
     if ($action === 'delete_cancelled') {
         if (input('confirm_delete') !== '1') {
             throw new FormError('Confirm that you want to permanently delete this reservation.');
@@ -236,26 +239,33 @@ function update_booking_session(array $user): void
         'cancel' => ["status = 'CANCELLED', cancellation_reason = '" . BOOKING_OWNER_CANCEL_NOTE . "'",
             "status = 'CONFIRMED' AND start_at > NOW()", 'Reservation cancelled.'],
         'check_in' => ["status = 'CHECKED_IN', check_in_at = NOW()",
-            "status = 'CONFIRMED' AND NOW() >= start_at AND NOW() < end_at", 'You are checked in.'],
-        'check_out' => ["status = 'COMPLETED', check_out_at = NOW()", "status = 'CHECKED_IN'", 'You are checked out.'],
+            "status = 'CONFIRMED' AND NOW() >= start_at AND NOW() < end_at", 'is checked in.'],
+        'check_out' => ["status = 'COMPLETED', check_out_at = NOW()", "status = 'CHECKED_IN'", 'is checked out.'],
     };
-    $booked = query('SELECT status, qr_reference FROM lab_bookings WHERE booking_id = ? AND user_id = ?', [$id, $user['user_id']])->fetch();
-    if ($action === 'check_out' && $booked && $booked['status'] === 'COMPLETED') {
+    $booked = query('SELECT b.user_id, b.status, b.qr_reference, u.full_name FROM lab_bookings b JOIN users u USING (user_id) WHERE b.booking_id = ?', [$id])->fetch();
+    if (!$booked || (!$atDoor && (int) $booked['user_id'] !== (int) $user['user_id'])) {
+        throw new FormError('Select a valid booking.');
+    }
+    $owner = (int) $booked['user_id'];
+    if ($action === 'check_out' && $booked['status'] === 'COMPLETED') {
         set_flash('This session has already ended and is checked out.');
         redirect('bookings', ['reference' => $booked['qr_reference']]);
     }
-    transaction(function () use ($user, $id, $action, $change): void {
+    transaction(function () use ($user, $owner, $id, $action, $atDoor, $change): void {
         locked_user($user);
         if ($action === 'check_in') {
+            if (query('SELECT account_status FROM users WHERE user_id = ? FOR UPDATE', [$owner])->fetchColumn() !== 'ACTIVE') {
+                throw new FormError('The account of the person who booked is not active.');
+            }
             $booking = query("SELECT s.space_id, s.parent_room_id, s.space_type, b.end_at
                 FROM lab_bookings b JOIN lab_spaces s USING (space_id) WHERE b.booking_id = ? AND b.user_id = ?
-                AND b.status = 'CONFIRMED' AND NOW() >= b.start_at AND NOW() < b.end_at", [$id, $user['user_id']])->fetch();
+                AND b.status = 'CONFIRMED' AND NOW() >= b.start_at AND NOW() < b.end_at", [$id, $owner])->fetch();
             if (!$booking) {
                 throw new FormError('This reservation is outside its check-in window.');
             }
             query('SELECT space_id FROM lab_spaces WHERE space_id = ? FOR UPDATE',
                 [$booking['parent_room_id'] ?? $booking['space_id']]);
-            if (has_restriction((int) $user['user_id'], 'booking', [date('Y-m-d H:i:s'), $booking['end_at']])) {
+            if (has_restriction($owner, 'booking', [date('Y-m-d H:i:s'), $booking['end_at']])) {
                 throw new FormError('A laboratory restriction prevents check-in.');
             }
             [$scope, $ids] = overlapping_space_scope($booking);
@@ -265,12 +275,15 @@ function update_booking_session(array $user): void
             }
         }
         $updated = query("UPDATE lab_bookings SET {$change[0]} WHERE booking_id = ? AND user_id = ? AND {$change[1]}",
-            [$id, $user['user_id']]);
+            [$id, $owner]);
         if (!$updated->rowCount()) {
             throw new FormError('This reservation cannot be changed at its current time or status.');
         }
+        if ($atDoor) {
+            audit((int) $user['user_id'], 'lab_bookings', $id, strtoupper($action), 'Recorded by the Lab Administrator at the door.');
+        }
     });
-    set_flash($change[2]);
+    set_flash($atDoor ? $booked['full_name'] . ' ' . $change[2] : $change[2]);
     redirect('bookings', ['reference' => $booked['qr_reference']]);
 }
 

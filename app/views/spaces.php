@@ -92,7 +92,7 @@ $timeRule = 'A booking is on one day, from 30 minutes up to 8 hours.';
                     <?php if ($booking): ?><input type="hidden" name="booking_id" value="<?= e($editId) ?>"><?php endif ?>
                     <label class="form-label" for="purpose">Purpose</label>
                     <textarea class="form-control" id="purpose" name="purpose" maxlength="255" rows="4" required placeholder="e.g. Group project meeting"><?= e(input('purpose') ?: ($booking['purpose'] ?? '')) ?></textarea>
-                    <p class="form-text mt-0 mb-3">Check in on time with your booking QR code.</p>
+                    <p class="form-text mt-0 mb-3">Show your booking QR code to the Lab Administrator at the door to check in.</p>
                     <div><button type="submit" class="btn btn-primary"><?= $booking ? 'Save changes' : 'Confirm booking' ?></button></div>
                 </form>
             <?php endif ?>

@@ -6,10 +6,11 @@ $admin = $user['role'] === 'LAB_ADMIN';
 $ref = input('reference', $_GET);
 $now = date('Y-m-d H:i:s');
 
-// The buttons the owner can use now. Administrators only read.
+// The owner can edit or cancel. The Lab Administrator checks people in and out at the door.
 $canEdit = fn (array $row): bool => !$admin && $row['status'] === 'CONFIRMED' && $row['start_at'] > $now;
-$canCheckIn = fn (array $row): bool => !$admin && $row['status'] === 'CONFIRMED' && $row['start_at'] <= $now && $row['end_at'] > $now;
-$actions = function (array $row) use ($admin, $ref, $canEdit, $canCheckIn): void {
+$openNow = fn (array $row): bool => $row['status'] === 'CONFIRMED' && $row['start_at'] <= $now && $row['end_at'] > $now;
+$canAttend = fn (array $row): bool => $admin && ($openNow($row) || $row['status'] === 'CHECKED_IN');
+$actions = function (array $row) use ($admin, $ref, $canEdit, $canAttend): void {
     $target = page_url('bookings', $ref !== '' ? ['reference' => $ref] : []); ?>
     <?php if ($canEdit($row)): ?>
         <form method="post" action="<?= e($target) ?>" class="d-flex flex-wrap gap-2">
@@ -17,7 +18,7 @@ $actions = function (array $row) use ($admin, $ref, $canEdit, $canCheckIn): void
             <a class="btn btn-outline-primary btn-sm" href="<?= e(page_url('spaces', ['edit' => $row['booking_id']])) ?>">Edit</a>
             <button type="submit" name="action" value="cancel" class="btn btn-outline-danger btn-sm">Cancel</button>
         </form>
-    <?php elseif ($canCheckIn($row) || (!$admin && $row['status'] === 'CHECKED_IN')): ?>
+    <?php elseif ($canAttend($row)): ?>
         <?php $out = $row['status'] === 'CHECKED_IN'; ?>
         <form method="post" action="<?= e($target) ?>"><?php csrf_field() ?>
             <input type="hidden" name="booking_id" value="<?= e($row['booking_id']) ?>">
@@ -64,14 +65,21 @@ $actions = function (array $row) use ($admin, $ref, $canEdit, $canCheckIn): void
         </div></div></section>
         <section class="col-lg-5"><div class="card h-100"><div class="card-body p-md-4 d-flex flex-column align-items-center justify-content-center gap-4">
             <?php if ($row['status'] !== 'CANCELLED') qr_code(page_url('bookings', ['reference' => $row['qr_reference']]), $row['qr_reference'], 'Scan this code to open the booking.'); ?>
-            <?php if (!$admin): ?>
-                <div class="d-grid gap-2 text-center d-print-none">
-                    <?php if ($canEdit($row)): ?><p class="form-text mt-0 mb-0">Check-in opens at <?= e(date_label($row['start_at'])) ?>.</p><?php endif ?>
-                    <?php if ($canCheckIn($row)): ?><p class="form-text mt-0 mb-0">You can check in until <?= e(date_label($row['end_at'], $days)) ?>.</p><?php endif ?>
-                    <?php if ($row['status'] === 'CHECKED_IN'): ?><p class="form-text mt-0 mb-0">If you forget, the system checks you out at <?= e(date_label($row['end_at'], $days)) ?>.</p><?php endif ?>
-                    <?php if ($canEdit($row) || $canCheckIn($row) || $row['status'] === 'CHECKED_IN' || can_delete_cancelled_booking($row)): ?><div class="d-flex justify-content-center"><?php $actions($row) ?></div><?php endif ?>
-                </div>
-            <?php endif ?>
+            <?php
+            $opens = date_label($row['start_at']);
+            $ends = date_label($row['end_at'], $days);
+            $early = $row['status'] === 'CONFIRMED' && $row['start_at'] > $now;
+            $hint = match (true) {
+                $early => $admin ? "Check-in opens at $opens." : "Show this QR code to the Lab Administrator at the door. Check-in opens at $opens.",
+                $openNow($row) => $admin ? 'Check that this is the person who booked, then check them in.' : "Show this QR code to the Lab Administrator to check in before $ends.",
+                $row['status'] === 'CHECKED_IN' => $admin ? "The system checks them out at $ends if nobody does it before." : "You are checked in. Show this QR code again when you leave. The session ends at $ends.",
+                default => '',
+            };
+            ?>
+            <div class="d-grid gap-3 text-center d-print-none">
+                <?php if ($hint !== ''): ?><p class="mb-0 text-body-secondary"><?= e($hint) ?></p><?php endif ?>
+                <?php if ($canEdit($row) || $canAttend($row) || (!$admin && can_delete_cancelled_booking($row))): ?><div class="d-flex justify-content-center"><?php $actions($row) ?></div><?php endif ?>
+            </div>
         </div></div></section>
     </div>
 <?php else: ?>
@@ -93,7 +101,7 @@ $actions = function (array $row) use ($admin, $ref, $canEdit, $canCheckIn): void
     $rows = reservation_rows($user, false, $filters);
     $searching = (bool) array_filter($filters, fn (string $value): bool => $value !== '');
     module1_heading($admin ? 'Laboratory reservations' : 'My bookings',
-        $admin ? 'Find reservations and see their attendance. Only the person who booked can change a booking.' : 'Your lab bookings, QR codes and attendance.',
+        $admin ? 'Scan a booking QR code, or find the booking here, to check people in and out.' : 'Your lab bookings, QR codes and attendance.',
         page_url('spaces'), $admin ? 'Labs and spaces' : 'Book a lab', !$admin);
     module1_alerts($error ?: $dateError, $message);
     ?>
@@ -147,8 +155,9 @@ $actions = function (array $row) use ($admin, $ref, $canEdit, $canCheckIn): void
                 <td><a class="text-link ref fw-semibold" href="<?= e(page_url('bookings', ['reference' => $row['qr_reference']])) ?>"><?= e($row['qr_reference']) ?></a></td>
                 <td><?= booking_badge($row) ?><?php if ($row['cancellation_reason']): ?><small><?= e($row['cancellation_reason']) ?></small><?php endif ?></td>
                 <td><?php if ($row['check_in_at'] && ($admin || $row['status'] === 'COMPLETED')): ?>
-                        In <?= e(date_label($row['check_in_at'])) ?><small>Out <?= e(date_label($row['check_out_at'])) ?></small>
-                    <?php elseif ($admin): ?>—<?php else: ?><?php $actions($row) ?><?php endif ?></td>
+                        In <?= e(date_label($row['check_in_at'])) ?><small class="mb-2">Out <?= e(date_label($row['check_out_at'])) ?></small>
+                        <?php if ($canAttend($row)) $actions($row) ?>
+                    <?php else: ?><?php $actions($row) ?><?php endif ?></td>
             </tr><?php endforeach ?></tbody>
         </table><?php endif ?>
     </section>

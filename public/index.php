@@ -113,10 +113,7 @@ try {
                     require_role($user, BOOKERS);
                     save_booking($user);
                 })(),
-                'bookings' => (function () use ($user): void {
-                    require_role($user, BOOKERS);
-                    update_booking_session($user);
-                })(),
+                'bookings' => update_booking_session($user),
                 'clearance' => $user['role'] === 'STUDENT' ? submit_clearance($user)
                     : review_clearance($user, (int) input('id', $_GET)),
                 'inventory' => manage_inventory($user),
